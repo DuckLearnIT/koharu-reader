@@ -3,7 +3,13 @@ import { LibraryView } from "@/components/LibraryView";
 
 export const dynamic = "force-dynamic";
 
-export default async function HomePage() {
-  const { comics, isDemo } = await getLibrary();
-  return <LibraryView comics={comics} isDemo={isDemo} />;
+export default async function HomePage({
+  searchParams,
+}: {
+  searchParams: Promise<{ fresh?: string }>;
+}) {
+  const sp = await searchParams;
+  const forceFresh = Boolean(sp?.fresh);
+  const { comics, isDemo, diagnostic } = await getLibrary(forceFresh);
+  return <LibraryView comics={comics} isDemo={isDemo} diagnostic={diagnostic} />;
 }

@@ -4,6 +4,7 @@ import { useMemo, useState, useSyncExternalStore } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
+  AlertTriangle,
   BookOpen,
   Clock,
   FolderSync,
@@ -12,7 +13,7 @@ import {
   Sparkles,
   X,
 } from "lucide-react";
-import type { ComicSeries } from "@/types/comic";
+import type { ComicSeries, DriveDiagnostic } from "@/types/comic";
 import {
   EMPTY_PROGRESS,
   loadAllProgress,
@@ -22,17 +23,21 @@ import {
 interface LibraryViewProps {
   comics: ComicSeries[];
   isDemo: boolean;
+  diagnostic?: DriveDiagnostic;
 }
 
 type FilterMode = "all" | "oneshot" | "series";
 
-export function LibraryView({ comics, isDemo }: LibraryViewProps) {
+export function LibraryView({ comics, isDemo, diagnostic }: LibraryViewProps) {
   const router = useRouter();
   const [query, setQuery] = useState("");
   const [filter, setFilter] = useState<FilterMode>("all");
   const [isSyncing, setIsSyncing] = useState(false);
   const [syncMessage, setSyncMessage] = useState<string | null>(null);
+  const [liveDiagnostic, setLiveDiagnostic] = useState<DriveDiagnostic | undefined>(diagnostic);
   const [showGuide, setShowGuide] = useState(isDemo);
+
+  const activeDiag = liveDiagnostic ?? diagnostic;
 
   const progressMap = useSyncExternalStore(
     subscribeStorage,
@@ -62,14 +67,26 @@ export function LibraryView({ comics, isDemo }: LibraryViewProps) {
     setSyncMessage(null);
     try {
       const res = await fetch("/api/sync", { method: "POST" });
-      if (!res.ok) throw new Error("Sync failed");
+      const data = (await res.json()) as {
+        ok?: boolean;
+        count?: number;
+        diagnostic?: DriveDiagnostic;
+      };
+      if (data.diagnostic) {
+        setLiveDiagnostic(data.diagnostic);
+      }
+      router.replace(`/?fresh=${Date.now()}`);
       router.refresh();
-      setSyncMessage("Đã cập nhật thư mục Drive");
+      if (data.diagnostic?.error) {
+        setSyncMessage("Lỗi kết nối Drive");
+      } else {
+        setSyncMessage(`Đã đồng bộ (${data.count ?? comics.length} truyện)`);
+      }
     } catch {
       setSyncMessage("Không thể đồng bộ lúc này");
     } finally {
       setIsSyncing(false);
-      setTimeout(() => setSyncMessage(null), 2800);
+      setTimeout(() => setSyncMessage(null), 3500);
     }
   }
 
@@ -261,13 +278,79 @@ export function LibraryView({ comics, isDemo }: LibraryViewProps) {
           </div>
 
           {filteredComics.length === 0 ? (
-            <div className="rounded-2xl border border-zinc-800 bg-zinc-900/50 py-14 text-center">
-              <p className="text-sm font-medium text-zinc-300">
-                Không tìm thấy truyện phù hợp
-              </p>
-              <p className="mt-1 text-xs text-zinc-500">
-                Thử đổi từ khóa hoặc bấm Đồng bộ để tải lại từ Drive.
-              </p>
+            <div className="rounded-2xl border border-zinc-800 bg-zinc-900/50 p-6 sm:p-8 space-y-4">
+              <div className="text-center space-y-1">
+                <p className="text-sm font-semibold text-zinc-200">
+                  {comics.length === 0 && !isDemo
+                    ? "Chưa đọc được truyện nào từ Google Drive"
+                    : "Không tìm thấy truyện phù hợp"}
+                </p>
+                <p className="text-xs text-zinc-400">
+                  {comics.length === 0 && !isDemo
+                    ? "Kiểm tra thông tin chẩn đoán kết nối Drive bên dưới rồi bấm Đồng bộ lại."
+                    : "Thử đổi từ khóa hoặc bộ lọc."}
+                </p>
+              </div>
+
+              {!isDemo && comics.length === 0 && activeDiag && (
+                <div className="mx-auto max-w-xl rounded-xl border border-zinc-800 bg-zinc-950/90 p-4 text-xs space-y-2 text-zinc-300">
+                  <div className="flex items-center gap-2 font-semibold text-amber-300">
+                    <AlertTriangle className="h-4 w-4 shrink-0" aria-hidden="true" />
+                    <span>Chẩn đoán Google Drive</span>
+                  </div>
+                  <div className="space-y-1 font-mono text-[11px] leading-relaxed">
+                    <p>
+                      • Folder ID:{" "}
+                      <span className="text-zinc-100">{activeDiag.rootFolderId}</span>
+                      {activeDiag.rootFolderName && (
+                        <span className="text-emerald-400">
+                          {" "}
+                          ({activeDiag.rootFolderName})
+                        </span>
+                      )}
+                    </p>
+                    <p>
+                      • Xác thực:{" "}
+                      <span className="text-zinc-100">{activeDiag.authMode}</span>
+                      {activeDiag.serviceAccountEmail && (
+                        <span className="text-sky-300">
+                          {" "}
+                          — {activeDiag.serviceAccountEmail}
+                        </span>
+                      )}
+                    </p>
+                    {activeDiag.error ? (
+                      <p className="text-rose-400 pt-1">
+                        • Lỗi API: {activeDiag.error}
+                      </p>
+                    ) : (
+                      <>
+                        <p>
+                          • Trong thư mục gốc thấy:{" "}
+                          <span className="text-zinc-100">
+                            {activeDiag.subFolderCount} thư mục con,{" "}
+                            {activeDiag.imageFileCount} ảnh trực tiếp
+                          </span>{" "}
+                          (tổng {activeDiag.totalItemsInRoot} mục)
+                        </p>
+                        {activeDiag.otherItemsSample.length > 0 && (
+                          <p className="text-amber-300/90">
+                            • File khác:{" "}
+                            {activeDiag.otherItemsSample
+                              .map((it) => `${it.name} (${it.mimeType})`)
+                              .join(", ")}
+                          </p>
+                        )}
+                      </>
+                    )}
+                  </div>
+                  <p className="text-[11px] text-zinc-400 pt-1 leading-relaxed">
+                    Mẹo: Hãy chắc chắn bạn đã <strong>Share</strong> thư mục gốc (quyền{" "}
+                    <strong>Viewer</strong>) cho email Service Account ở trên, và bên trong thư mục
+                    gốc có ít nhất 1 thư mục truyện hoặc ảnh (<code>.webp/.jpg/.png</code>).
+                  </p>
+                </div>
+              )}
             </div>
           ) : (
             <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5">

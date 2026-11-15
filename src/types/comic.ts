@@ -36,3 +36,15 @@ export interface ReadingProgress {
   scrollRatio: number;
   updatedAt: number;
 }
+
+export interface DriveDiagnostic {
+  rootFolderId: string;
+  rootFolderName?: string;
+  authMode: "oauth2" | "service-account";
+  serviceAccountEmail?: string;
+  totalItemsInRoot: number;
+  subFolderCount: number;
+  imageFileCount: number;
+  otherItemsSample: Array<{ name: string; mimeType: string }>;
+  error?: string;
+}

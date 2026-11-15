@@ -1,9 +1,15 @@
 import { google, drive_v3 } from "googleapis";
 import { unstable_cache } from "next/cache";
-import type { ComicChapter, ComicPage, ComicSeries } from "@/types/comic";
+import type {
+  ComicChapter,
+  ComicPage,
+  ComicSeries,
+  DriveDiagnostic,
+} from "@/types/comic";
 import { DEMO_COMICS, findDemoChapter, findDemoComic } from "@/lib/demo-data";
 
 const FOLDER_MIME = "application/vnd.google-apps.folder";
+const SHORTCUT_MIME = "application/vnd.google-apps.shortcut";
 const IMAGE_MIMES = new Set([
   "image/jpeg",
   "image/jpg",
@@ -17,8 +23,17 @@ function naturalCompare(a: string, b: string): number {
   return a.localeCompare(b, undefined, { numeric: true, sensitivity: "base" });
 }
 
+export function normalizeFolderId(raw: string): string {
+  const trimmed = raw.trim();
+  // Accept full Google Drive folder URLs like https://drive.google.com/drive/u/0/folders/<ID>?usp=sharing
+  const match = trimmed.match(/\/folders\/([a-zA-Z0-9_-]+)/);
+  if (match?.[1]) return match[1];
+  return trimmed.split(/[?#&]/)[0].trim();
+}
+
 export function isDriveConfigured(): boolean {
-  const hasFolder = Boolean(process.env.GOOGLE_DRIVE_ROOT_FOLDER_ID?.trim());
+  const rawFolder = process.env.GOOGLE_DRIVE_ROOT_FOLDER_ID ?? "";
+  const hasFolder = Boolean(normalizeFolderId(rawFolder));
   const hasServiceAccount = Boolean(
     process.env.GOOGLE_SERVICE_ACCOUNT_JSON?.trim() ||
       (process.env.GOOGLE_CLIENT_EMAIL?.trim() && process.env.GOOGLE_PRIVATE_KEY?.trim())
@@ -31,8 +46,34 @@ export function isDriveConfigured(): boolean {
   return hasFolder && (hasServiceAccount || hasOAuth);
 }
 
+function getCredentialMeta(): {
+  authMode: "oauth2" | "service-account";
+  serviceAccountEmail?: string;
+} {
+  if (
+    process.env.GOOGLE_CLIENT_ID?.trim() &&
+    process.env.GOOGLE_CLIENT_SECRET?.trim() &&
+    process.env.GOOGLE_REFRESH_TOKEN?.trim()
+  ) {
+    return { authMode: "oauth2" };
+  }
+
+  let email = process.env.GOOGLE_CLIENT_EMAIL?.trim();
+  if (process.env.GOOGLE_SERVICE_ACCOUNT_JSON?.trim()) {
+    try {
+      const parsed = JSON.parse(process.env.GOOGLE_SERVICE_ACCOUNT_JSON.trim()) as {
+        client_email?: string;
+      };
+      email = parsed.client_email;
+    } catch {
+      // Handled later when building client
+    }
+  }
+  return { authMode: "service-account", serviceAccountEmail: email };
+}
+
 export function getDriveClient(): drive_v3.Drive {
-  // 1. Prefer OAuth2 Refresh Token (easiest for personal Google Drive without sharing folders)
+  // 1. Prefer OAuth2 Refresh Token (no folder sharing required)
   if (
     process.env.GOOGLE_CLIENT_ID &&
     process.env.GOOGLE_CLIENT_SECRET &&
@@ -56,7 +97,7 @@ export function getDriveClient(): drive_v3.Drive {
       private_key?: string;
     };
     clientEmail = parsed.client_email;
-    privateKey = parsed.private_key;
+    privateKey = parsed.private_key?.replace(/\\n/g, "\n");
   }
 
   if (!clientEmail || !privateKey) {
@@ -83,7 +124,7 @@ async function listFolderChildren(
     const res = await drive.files.list({
       q: `'${folderId}' in parents and trashed = false`,
       fields:
-        "nextPageToken, files(id, name, mimeType, modifiedTime, imageMediaMetadata(width, height))",
+        "nextPageToken, files(id, name, mimeType, modifiedTime, imageMediaMetadata(width, height), shortcutDetails(targetId, targetMimeType))",
       pageSize: 1000,
       orderBy: "name",
       pageToken,
@@ -97,6 +138,29 @@ async function listFolderChildren(
   } while (pageToken);
 
   return files;
+}
+
+function resolveFolderItem(file: drive_v3.Schema$File): {
+  id: string;
+  name: string;
+  modifiedTime: string;
+} | null {
+  if (file.mimeType === FOLDER_MIME && file.id && file.name) {
+    return { id: file.id, name: file.name, modifiedTime: file.modifiedTime ?? "" };
+  }
+  if (
+    file.mimeType === SHORTCUT_MIME &&
+    file.shortcutDetails?.targetMimeType === FOLDER_MIME &&
+    file.shortcutDetails.targetId &&
+    file.name
+  ) {
+    return {
+      id: file.shortcutDetails.targetId,
+      name: file.name,
+      modifiedTime: file.modifiedTime ?? "",
+    };
+  }
+  return null;
 }
 
 function isImageFile(file: drive_v3.Schema$File): boolean {
@@ -115,112 +179,208 @@ function toImageProxyUrl(fileId: string, modifiedTime?: string | null): string {
   return `/api/image/${encodeURIComponent(fileId)}?v=${v}`;
 }
 
-async function fetchLibraryFromDrive(): Promise<{ comics: ComicSeries[]; isDemo: boolean }> {
+export async function fetchLibraryFromDrive(): Promise<{
+  comics: ComicSeries[];
+  isDemo: boolean;
+  diagnostic?: DriveDiagnostic;
+}> {
   if (!isDriveConfigured()) {
     return { comics: DEMO_COMICS, isDemo: true };
   }
 
-  const rootId = process.env.GOOGLE_DRIVE_ROOT_FOLDER_ID!.trim();
-  const drive = getDriveClient();
-  const rootChildren = await listFolderChildren(drive, rootId);
-  const seriesFolders = rootChildren
-    .filter((f) => f.mimeType === FOLDER_MIME && f.id && f.name)
-    .sort((a, b) => naturalCompare(a.name!, b.name!));
+  const rootId = normalizeFolderId(process.env.GOOGLE_DRIVE_ROOT_FOLDER_ID!);
+  const credMeta = getCredentialMeta();
+  const baseDiag: DriveDiagnostic = {
+    rootFolderId: rootId,
+    authMode: credMeta.authMode,
+    serviceAccountEmail: credMeta.serviceAccountEmail,
+    totalItemsInRoot: 0,
+    subFolderCount: 0,
+    imageFileCount: 0,
+    otherItemsSample: [],
+  };
 
-  const comics: ComicSeries[] = await Promise.all(
-    seriesFolders.map(async (folder) => {
-      const children = await listFolderChildren(drive, folder.id!);
-      const subFolders = children
-        .filter((f) => f.mimeType === FOLDER_MIME && f.id && f.name)
-        .sort((a, b) => naturalCompare(a.name!, b.name!));
-      const directImages = children
-        .filter((f) => isImageFile(f) && f.id && f.name)
-        .sort((a, b) => naturalCompare(a.name!, b.name!));
+  try {
+    const drive = getDriveClient();
 
-      const explicitCover = directImages.find((img) => isCoverFile(img));
+    // Verify access to root folder & get its display name
+    const rootMeta = await drive.files.get({
+      fileId: rootId,
+      fields: "id, name, mimeType, modifiedTime",
+      supportsAllDrives: true,
+    });
+    baseDiag.rootFolderName = rootMeta.data.name ?? undefined;
 
-      if (subFolders.length > 0) {
-        const chapters: ComicChapter[] = subFolders.map((sub, idx) => ({
-          id: sub.id!,
-          name: sub.name!,
-          order: idx + 1,
-          modifiedTime: sub.modifiedTime ?? folder.modifiedTime ?? "",
-        }));
+    const rootChildren = await listFolderChildren(drive, rootId);
+    baseDiag.totalItemsInRoot = rootChildren.length;
 
-        // Pick cover: explicit cover.* -> first image in first chapter
-        let coverUrl = explicitCover
-          ? toImageProxyUrl(explicitCover.id!, explicitCover.modifiedTime)
-          : "";
+    const seriesFolders = rootChildren
+      .map(resolveFolderItem)
+      .filter((x): x is NonNullable<typeof x> => x !== null)
+      .sort((a, b) => naturalCompare(a.name, b.name));
 
-        if (!coverUrl && chapters.length > 0) {
-          const firstChFiles = await listFolderChildren(drive, chapters[0].id);
-          const firstImg = firstChFiles
-            .filter((f) => isImageFile(f) && f.id && f.name)
-            .sort((a, b) => naturalCompare(a.name!, b.name!))[0];
-          if (firstImg?.id) {
-            coverUrl = toImageProxyUrl(firstImg.id, firstImg.modifiedTime);
-          }
-        }
+    const rootImages = rootChildren
+      .filter((f) => isImageFile(f) && f.id && f.name)
+      .sort((a, b) => naturalCompare(a.name!, b.name!));
 
-        const latestModified =
-          chapters
-            .map((c) => c.modifiedTime)
-            .sort()
-            .at(-1) ??
-          folder.modifiedTime ??
-          "";
+    baseDiag.subFolderCount = seriesFolders.length;
+    baseDiag.imageFileCount = rootImages.length;
+    baseDiag.otherItemsSample = rootChildren
+      .filter((f) => !resolveFolderItem(f) && !isImageFile(f))
+      .slice(0, 6)
+      .map((f) => ({ name: f.name ?? "(không tên)", mimeType: f.mimeType ?? "unknown" }));
 
-        return {
-          id: folder.id!,
-          title: folder.name!,
-          coverUrl,
-          chapterCount: chapters.length,
-          isOneshot: false,
-          modifiedTime: latestModified,
-          chapters,
-        };
-      }
-
-      // Oneshot mode: images live directly inside the series folder
-      const contentImages = directImages.filter((img) => !isCoverFile(img));
-      const coverImg = explicitCover ?? contentImages[0] ?? directImages[0];
-      const coverUrl = coverImg?.id
-        ? toImageProxyUrl(coverImg.id, coverImg.modifiedTime)
-        : "";
-
+    // Fallback: if user pointed Root Folder ID straight to a single comic folder containing images directly
+    if (seriesFolders.length === 0 && rootImages.length > 0) {
+      const explicitCover = rootImages.find((img) => isCoverFile(img));
+      const contentImages = rootImages.filter((img) => !isCoverFile(img));
+      const coverImg = explicitCover ?? contentImages[0] ?? rootImages[0];
       return {
-        id: folder.id!,
-        title: folder.name!,
-        coverUrl,
-        chapterCount: 1,
-        isOneshot: true,
-        modifiedTime: folder.modifiedTime ?? "",
-        chapters: [
+        isDemo: false,
+        diagnostic: baseDiag,
+        comics: [
           {
-            id: folder.id!,
-            name: "Oneshot",
-            order: 1,
-            modifiedTime: folder.modifiedTime ?? "",
-            pageCount: contentImages.length || directImages.length,
+            id: rootId,
+            title: rootMeta.data.name || "Truyện của tôi",
+            coverUrl: coverImg?.id
+              ? toImageProxyUrl(coverImg.id, coverImg.modifiedTime)
+              : "",
+            chapterCount: 1,
+            isOneshot: true,
+            modifiedTime: rootMeta.data.modifiedTime ?? "",
+            chapters: [
+              {
+                id: rootId,
+                name: "Oneshot",
+                order: 1,
+                modifiedTime: rootMeta.data.modifiedTime ?? "",
+                pageCount: contentImages.length || rootImages.length,
+              },
+            ],
           },
         ],
       };
-    })
-  );
+    }
 
-  // Newest updated first so newly uploaded folders appear at the top
-  comics.sort((a, b) => b.modifiedTime.localeCompare(a.modifiedTime));
-  return { comics, isDemo: false };
+    const comics: ComicSeries[] = await Promise.all(
+      seriesFolders.map(async (folder) => {
+        const children = await listFolderChildren(drive, folder.id);
+        const subFolders = children
+          .map(resolveFolderItem)
+          .filter((x): x is NonNullable<typeof x> => x !== null)
+          .sort((a, b) => naturalCompare(a.name, b.name));
+        const directImages = children
+          .filter((f) => isImageFile(f) && f.id && f.name)
+          .sort((a, b) => naturalCompare(a.name!, b.name!));
+
+        const explicitCover = directImages.find((img) => isCoverFile(img));
+
+        if (subFolders.length > 0) {
+          const chapters: ComicChapter[] = subFolders.map((sub, idx) => ({
+            id: sub.id,
+            name: sub.name,
+            order: idx + 1,
+            modifiedTime: sub.modifiedTime || folder.modifiedTime,
+          }));
+
+          let coverUrl = explicitCover
+            ? toImageProxyUrl(explicitCover.id!, explicitCover.modifiedTime)
+            : "";
+
+          if (!coverUrl && chapters.length > 0) {
+            const firstChFiles = await listFolderChildren(drive, chapters[0].id);
+            const firstImg = firstChFiles
+              .filter((f) => isImageFile(f) && f.id && f.name)
+              .sort((a, b) => naturalCompare(a.name!, b.name!))[0];
+            if (firstImg?.id) {
+              coverUrl = toImageProxyUrl(firstImg.id, firstImg.modifiedTime);
+            }
+          }
+
+          const latestModified =
+            chapters
+              .map((c) => c.modifiedTime)
+              .sort()
+              .at(-1) ?? folder.modifiedTime;
+
+          return {
+            id: folder.id,
+            title: folder.name,
+            coverUrl,
+            chapterCount: chapters.length,
+            isOneshot: false,
+            modifiedTime: latestModified,
+            chapters,
+          };
+        }
+
+        // Oneshot mode: images live directly inside the series folder
+        const contentImages = directImages.filter((img) => !isCoverFile(img));
+        const coverImg = explicitCover ?? contentImages[0] ?? directImages[0];
+        const coverUrl = coverImg?.id
+          ? toImageProxyUrl(coverImg.id, coverImg.modifiedTime)
+          : "";
+
+        return {
+          id: folder.id,
+          title: folder.name,
+          coverUrl,
+          chapterCount: 1,
+          isOneshot: true,
+          modifiedTime: folder.modifiedTime,
+          chapters: [
+            {
+              id: folder.id,
+              name: "Oneshot",
+              order: 1,
+              modifiedTime: folder.modifiedTime,
+              pageCount: contentImages.length || directImages.length,
+            },
+          ],
+        };
+      })
+    );
+
+    comics.sort((a, b) => b.modifiedTime.localeCompare(a.modifiedTime));
+    return { comics, isDemo: false, diagnostic: baseDiag };
+  } catch (err) {
+    const message = err instanceof Error ? err.message : String(err);
+    console.error("[drive-library-error]", message);
+    return {
+      comics: [],
+      isDemo: false,
+      diagnostic: {
+        ...baseDiag,
+        error: message,
+      },
+    };
+  }
 }
 
-export const getLibrary = unstable_cache(
+const getCachedLibrary = unstable_cache(
   fetchLibraryFromDrive,
   ["koharu-drive-library"],
   {
-    revalidate: 60,
+    revalidate: 45,
     tags: ["drive-library"],
   }
 );
+
+export async function getLibrary(forceFresh = false): Promise<{
+  comics: ComicSeries[];
+  isDemo: boolean;
+  diagnostic?: DriveDiagnostic;
+}> {
+  if (forceFresh) {
+    return fetchLibraryFromDrive();
+  }
+  const cached = await getCachedLibrary();
+  // Never stick on an empty/errored cached result
+  if (!cached.isDemo && cached.comics.length === 0) {
+    return fetchLibraryFromDrive();
+  }
+  return cached;
+}
 
 async function fetchChapterPagesFromDrive(chapterId: string): Promise<ComicPage[]> {
   const drive = getDriveClient();
