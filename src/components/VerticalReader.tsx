@@ -1,25 +1,54 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from "react";
 import Link from "next/link";
 import {
   ArrowLeft,
+  ArrowUpToLine,
+  BookOpen,
+  ChevronDown,
   ChevronLeft,
   ChevronRight,
+  GalleryVerticalEnd,
+  Grid2x2,
+  Heart,
   List,
+  Maximize2,
+  Minimize2,
+  Pause,
+  Play,
+  RotateCcw,
   SlidersHorizontal,
-  X,
+  ZoomIn,
+  ZoomOut,
 } from "lucide-react";
 import type { ComicChapter, ComicPage, ComicSeries } from "@/types/comic";
 import {
   DEFAULT_PREFS,
+  EMPTY_FAVORITES,
+  EMPTY_READ_CHAPS,
   loadAllProgress,
+  loadFavorites,
+  loadReadChapters,
   loadReaderPrefs,
   saveReaderPrefs,
   saveReadingProgress,
   subscribeStorage,
+  toggleFavorite,
   type ReaderPrefs,
 } from "@/lib/reading-storage";
+import {
+  ChapterDrawer,
+  PageGridDrawer,
+  SettingsSheet,
+} from "@/components/ReaderDrawers";
 
 interface VerticalReaderProps {
   comic: ComicSeries;
@@ -38,21 +67,75 @@ export function VerticalReader({
 }: VerticalReaderProps) {
   const [showHud, setShowHud] = useState(true);
   const [showSettings, setShowSettings] = useState(false);
+  const [showChapters, setShowChapters] = useState(false);
+  const [showPageGrid, setShowPageGrid] = useState(false);
+  const [showEndOverlay, setShowEndOverlay] = useState(false);
   const [currentPage, setCurrentPage] = useState(0);
   const [loadedMap, setLoadedMap] = useState<Record<number, boolean>>({});
+  const [errorMap, setErrorMap] = useState<Record<number, number>>({});
+  const [autoScrolling, setAutoScrolling] = useState(false);
+  const [zoomed, setZoomed] = useState(false);
+  const [isFullscreen, setIsFullscreen] = useState(false);
+  const [toastText, setToastText] = useState<string | null>(null);
 
   const prefs = useSyncExternalStore(
     subscribeStorage,
     loadReaderPrefs,
     () => DEFAULT_PREFS
   );
+  const favorites = useSyncExternalStore(
+    subscribeStorage,
+    loadFavorites,
+    () => EMPTY_FAVORITES
+  );
+  const readChaptersMap = useSyncExternalStore(
+    subscribeStorage,
+    loadReadChapters,
+    () => EMPTY_READ_CHAPS
+  );
+
+  const isFavorite = Boolean(favorites[comic.id]);
+  const readChapterIds = useMemo(
+    () => new Set(readChaptersMap[comic.id] ?? []),
+    [readChaptersMap, comic.id]
+  );
+
+  const isPaged = prefs.readingMode !== "vertical";
+  const isRtl = prefs.readingMode === "paged-rtl";
+  const anyModalOpen = showSettings || showChapters || showPageGrid || showEndOverlay;
 
   const pageRefs = useRef<Array<HTMLDivElement | null>>([]);
   const preloadedUrls = useRef<Set<string>>(new Set());
   const restoredScrollRef = useRef(false);
   const lastScrollYRef = useRef(0);
+  const lastPagedModeRef = useRef<"paged-ltr" | "paged-rtl">("paged-ltr");
+  const touchStartRef = useRef<{ x: number; y: number } | null>(null);
+  const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  // Restore scroll position when resuming the same chapter
+  const showToast = useCallback((msg: string, ms = 2400) => {
+    setToastText(msg);
+    if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+    toastTimerRef.current = setTimeout(() => {
+      setToastText(null);
+    }, ms);
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+    };
+  }, []);
+
+  // Track fullscreen changes safely
+  useEffect(() => {
+    function onFsChange() {
+      setIsFullscreen(Boolean(document.fullscreenElement));
+    }
+    document.addEventListener("fullscreenchange", onFsChange);
+    return () => document.removeEventListener("fullscreenchange", onFsChange);
+  }, []);
+
+  // Restore saved page when resuming the same chapter
   useEffect(() => {
     if (!restoredScrollRef.current && pages.length > 0) {
       restoredScrollRef.current = true;
@@ -63,20 +146,25 @@ export function VerticalReader({
         saved.pageIndex > 0 &&
         saved.pageIndex < pages.length
       ) {
-        const target = pageRefs.current[saved.pageIndex];
-        if (target) {
-          requestAnimationFrame(() => {
-            target.scrollIntoView({ behavior: "auto", block: "start" });
-          });
-        }
+        const targetIdx = saved.pageIndex;
+        requestAnimationFrame(() => {
+          setCurrentPage(targetIdx);
+          if (prefs.readingMode === "vertical") {
+            pageRefs.current[targetIdx]?.scrollIntoView({
+              behavior: "auto",
+              block: "start",
+            });
+          }
+        });
       }
     }
-  }, [chapter.id, comic.id, pages.length]);
+  }, [chapter.id, comic.id, pages.length, prefs.readingMode]);
 
-  // Preload next 3 pages ahead of currentPage for lag-free iPhone Safari scrolling
+  // Preload surrounding pages (-1 .. +4) for zero-lag flipping and scrolling
   useEffect(() => {
-    const end = Math.min(pages.length, currentPage + 4);
-    for (let i = currentPage; i < end; i += 1) {
+    const start = Math.max(0, currentPage - 1);
+    const end = Math.min(pages.length, currentPage + 5);
+    for (let i = start; i < end; i += 1) {
       const url = pages[i]?.url;
       if (url && !preloadedUrls.current.has(url)) {
         preloadedUrls.current.add(url);
@@ -86,9 +174,9 @@ export function VerticalReader({
     }
   }, [currentPage, pages]);
 
-  // Track active page via IntersectionObserver
+  // Track active page via IntersectionObserver in Vertical mode
   useEffect(() => {
-    if (pages.length === 0) return;
+    if (isPaged || pages.length === 0) return;
 
     const observer = new IntersectionObserver(
       (entries) => {
@@ -118,7 +206,7 @@ export function VerticalReader({
     }
 
     return () => observer.disconnect();
-  }, [pages]);
+  }, [isPaged, pages]);
 
   // Persist reading progress whenever currentPage updates
   useEffect(() => {
@@ -134,10 +222,19 @@ export function VerticalReader({
       scrollRatio: (currentPage + 1) / pages.length,
       updatedAt: Date.now(),
     });
-  }, [chapter.id, chapter.name, comic.coverUrl, comic.id, comic.title, currentPage, pages.length]);
+  }, [
+    chapter.id,
+    chapter.name,
+    comic.coverUrl,
+    comic.id,
+    comic.title,
+    currentPage,
+    pages.length,
+  ]);
 
-  // Auto-hide HUD while user scrolls down to read
+  // Auto-hide HUD while scrolling down in Vertical mode
   useEffect(() => {
+    if (isPaged) return;
     function onScroll() {
       const y = window.scrollY;
       if (y - lastScrollYRef.current > 40 && y > 120) {
@@ -148,273 +245,800 @@ export function VerticalReader({
     }
     window.addEventListener("scroll", onScroll, { passive: true });
     return () => window.removeEventListener("scroll", onScroll);
+  }, [isPaged]);
+
+  // Smooth Auto-Scroll loop in Vertical mode
+  useEffect(() => {
+    if (!autoScrolling || isPaged || anyModalOpen) return;
+    let rafId = 0;
+    let lastTime = performance.now();
+    const pxPerSec =
+      prefs.autoScrollSpeed === 1 ? 75 : prefs.autoScrollSpeed === 2 ? 145 : 240;
+
+    function tick(now: number) {
+      const dt = Math.min(0.05, (now - lastTime) / 1000);
+      lastTime = now;
+      const maxScroll =
+        document.documentElement.scrollHeight - window.innerHeight;
+      if (window.scrollY >= maxScroll - 2) {
+        setAutoScrolling(false);
+        setShowHud(true);
+        return;
+      }
+      window.scrollBy({ top: pxPerSec * dt, behavior: "auto" });
+      rafId = requestAnimationFrame(tick);
+    }
+
+    rafId = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(rafId);
+  }, [autoScrolling, isPaged, anyModalOpen, prefs.autoScrollSpeed]);
+
+  const updatePrefs = useCallback(
+    (next: ReaderPrefs) => {
+      if (next.readingMode !== "vertical") {
+        lastPagedModeRef.current = next.readingMode;
+      }
+      const modeChanged = next.readingMode !== prefs.readingMode;
+      saveReaderPrefs(next);
+
+      if (modeChanged) {
+        setZoomed(false);
+        setAutoScrolling(false);
+        setShowEndOverlay(false);
+        if (next.readingMode === "vertical") {
+          showToast("Đã chuyển sang Lướt dọc");
+          requestAnimationFrame(() => {
+            pageRefs.current[currentPage]?.scrollIntoView({
+              behavior: "auto",
+              block: "start",
+            });
+          });
+        } else {
+          showToast(
+            next.readingMode === "paged-rtl"
+              ? "Bấm trang (Manga Phải → Trái): chạm Trái để tiến"
+              : "Bấm trang (Trái → Phải): chạm Phải hoặc vuốt để tiến"
+          );
+          window.scrollTo({ top: 0, behavior: "auto" });
+        }
+      }
+    },
+    [currentPage, prefs.readingMode, showToast]
+  );
+
+  const quickToggleMode = useCallback(() => {
+    const nextMode = isPaged ? "vertical" : lastPagedModeRef.current;
+    updatePrefs({ ...prefs, readingMode: nextMode });
+  }, [isPaged, prefs, updatePrefs]);
+
+  const jumpToPage = useCallback(
+    (idx: number) => {
+      if (pages.length === 0) return;
+      const clamped = Math.max(0, Math.min(pages.length - 1, idx));
+      setCurrentPage(clamped);
+      setZoomed(false);
+      setShowEndOverlay(false);
+      if (isPaged) {
+        window.scrollTo({ top: 0, behavior: "auto" });
+      } else {
+        pageRefs.current[clamped]?.scrollIntoView({
+          behavior: "smooth",
+          block: "start",
+        });
+      }
+    },
+    [isPaged, pages.length]
+  );
+
+  const stepPaged = useCallback(
+    (delta: -1 | 1) => {
+      if (pages.length === 0) return;
+      const next = currentPage + delta;
+      if (next < 0) {
+        setShowHud(true);
+        showToast(
+          prevChapter
+            ? `Đang ở trang đầu — bấm "Chương trước" ở góc dưới`
+            : "Đang ở trang đầu tiên"
+        );
+        return;
+      }
+      if (next >= pages.length) {
+        setShowEndOverlay(true);
+        setShowHud(true);
+        return;
+      }
+      jumpToPage(next);
+    },
+    [currentPage, jumpToPage, pages.length, prevChapter, showToast]
+  );
+
+  const toggleFullscreen = useCallback(async () => {
+    try {
+      if (!document.fullscreenElement) {
+        await document.documentElement.requestFullscreen();
+      } else {
+        await document.exitFullscreen();
+      }
+    } catch {
+      // Ignore on browsers without fullscreen support (e.g. iOS Safari)
+    }
   }, []);
 
-  const updatePrefs = useCallback((next: ReaderPrefs) => {
-    saveReaderPrefs(next);
-  }, []);
+  // Keyboard shortcuts for desktop reading
+  useEffect(() => {
+    function onKeyDown(e: KeyboardEvent) {
+      const target = e.target as HTMLElement | null;
+      if (
+        target &&
+        (target.tagName === "INPUT" ||
+          target.tagName === "TEXTAREA" ||
+          target.isContentEditable)
+      ) {
+        return;
+      }
+      if (e.key === "Escape") {
+        setShowSettings(false);
+        setShowChapters(false);
+        setShowPageGrid(false);
+        setShowEndOverlay(false);
+        return;
+      }
+      if (anyModalOpen) return;
 
-  function jumpToPage(idx: number) {
-    const clamped = Math.max(0, Math.min(pages.length - 1, idx));
-    setCurrentPage(clamped);
-    pageRefs.current[clamped]?.scrollIntoView({ behavior: "smooth", block: "start" });
+      const lower = e.key.toLowerCase();
+      if (lower === "c") {
+        e.preventDefault();
+        setShowChapters(true);
+      } else if (lower === "g") {
+        e.preventDefault();
+        setShowPageGrid(true);
+      } else if (lower === "m") {
+        e.preventDefault();
+        quickToggleMode();
+      } else if (lower === "f") {
+        e.preventDefault();
+        void toggleFullscreen();
+      } else if (lower === "h") {
+        e.preventDefault();
+        setShowHud((v) => !v);
+      } else if (isPaged) {
+        if (e.key === "ArrowRight" || lower === "d") {
+          e.preventDefault();
+          stepPaged(isRtl ? -1 : 1);
+        } else if (e.key === "ArrowLeft" || lower === "a") {
+          e.preventDefault();
+          stepPaged(isRtl ? 1 : -1);
+        } else if (e.key === " ") {
+          e.preventDefault();
+          stepPaged(e.shiftKey ? -1 : 1);
+        }
+      } else {
+        if (e.key === "ArrowRight") {
+          e.preventDefault();
+          jumpToPage(currentPage + 1);
+        } else if (e.key === "ArrowLeft") {
+          e.preventDefault();
+          jumpToPage(currentPage - 1);
+        } else if (lower === "a") {
+          e.preventDefault();
+          setAutoScrolling((v) => !v);
+        }
+      }
+    }
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [
+    anyModalOpen,
+    currentPage,
+    isPaged,
+    isRtl,
+    jumpToPage,
+    quickToggleMode,
+    stepPaged,
+    toggleFullscreen,
+  ]);
+
+  function retryPageImage(idx: number) {
+    setErrorMap((prev) => ({ ...prev, [idx]: (prev[idx] ?? 0) + 1 }));
   }
+
+  function handlePagedClick(e: React.MouseEvent<HTMLElement>) {
+    if (showSettings) {
+      setShowSettings(false);
+      return;
+    }
+    if (zoomed) {
+      setZoomed(false);
+      return;
+    }
+    const rect = e.currentTarget.getBoundingClientRect();
+    const ratio = (e.clientX - rect.left) / Math.max(1, rect.width);
+    if (ratio < 0.28) {
+      stepPaged(isRtl ? 1 : -1);
+    } else if (ratio > 0.72) {
+      stepPaged(isRtl ? -1 : 1);
+    } else {
+      setShowHud((s) => !s);
+    }
+  }
+
+  function handlePagedTouchStart(e: React.TouchEvent<HTMLElement>) {
+    if (zoomed || e.touches.length !== 1) {
+      touchStartRef.current = null;
+      return;
+    }
+    const t = e.touches[0];
+    touchStartRef.current = { x: t.clientX, y: t.clientY };
+  }
+
+  function handlePagedTouchEnd(e: React.TouchEvent<HTMLElement>) {
+    if (!touchStartRef.current || zoomed || e.changedTouches.length !== 1) return;
+    const t = e.changedTouches[0];
+    const dx = t.clientX - touchStartRef.current.x;
+    const dy = t.clientY - touchStartRef.current.y;
+    touchStartRef.current = null;
+
+    if (Math.abs(dx) > 48 && Math.abs(dx) > Math.abs(dy) * 1.35) {
+      // Swipe left (dx < 0) moves rightwards naturally: +1 in LTR, -1 in RTL
+      if (dx < 0) {
+        stepPaged(isRtl ? -1 : 1);
+      } else {
+        stepPaged(isRtl ? 1 : -1);
+      }
+    }
+  }
+
+  const widthClass =
+    prefs.widthMode === "compact"
+      ? "max-w-xl px-3"
+      : prefs.widthMode === "padded"
+        ? "max-w-3xl px-3"
+        : "max-w-3xl px-0";
+
+  const activePage = pages[currentPage];
+  const activeErrRetry = errorMap[currentPage] ?? 0;
+  const activeSrc =
+    activePage && activeErrRetry > 0
+      ? `${activePage.url}${activePage.url.includes("?") ? "&" : "?"}r=${activeErrRetry}`
+      : activePage?.url;
 
   return (
     <div className="min-h-screen bg-[#050507] text-zinc-100">
+      {/* Night Dimmer Overlay */}
+      {prefs.brightness < 100 && (
+        <div
+          aria-hidden="true"
+          className="pointer-events-none fixed inset-0 z-40 bg-black transition-opacity duration-200"
+          style={{ opacity: (100 - prefs.brightness) / 100 }}
+        />
+      )}
+
       {/* Top Floating HUD */}
       <header
-        className={`fixed top-0 inset-x-0 z-30 safe-top border-b border-zinc-800/70 bg-[#09090b]/85 backdrop-blur-xl transition-all duration-200 ${
+        className={`fixed top-0 inset-x-0 z-30 safe-top border-b border-zinc-800/70 bg-[#09090b]/88 backdrop-blur-xl transition-all duration-200 ${
           showHud
             ? "translate-y-0 opacity-100"
             : "-translate-y-full opacity-0 pointer-events-none"
         }`}
       >
-        <div className="mx-auto flex max-w-3xl items-center justify-between gap-2 px-3 pb-2.5 pt-1">
+        <div className="mx-auto flex max-w-4xl items-center justify-between gap-1.5 px-2.5 sm:px-4 pb-2.5 pt-1">
           <Link
             href={`/comic/${encodeURIComponent(comic.id)}`}
             aria-label="Quay lại chi tiết truyện"
-            className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl text-zinc-200 hover:bg-zinc-800/80 active:scale-95 transition"
+            className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl text-zinc-200 hover:bg-zinc-800/80 active:scale-95 transition"
           >
             <ArrowLeft className="h-5 w-5" aria-hidden="true" />
           </Link>
 
-          <div className="min-w-0 flex-1 text-center">
-            <p className="truncate text-xs font-medium text-zinc-400">
-              {comic.title}
-            </p>
-            <h1 className="truncate text-sm font-bold text-white">
-              {chapter.name}
-            </h1>
-          </div>
-
+          {/* Interactive Chapter Selector */}
           <button
             type="button"
-            onClick={() => setShowSettings((s) => !s)}
-            aria-label="Cài đặt đọc truyện"
-            className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl text-zinc-200 hover:bg-zinc-800/80 active:scale-95 transition cursor-pointer"
+            onClick={() => setShowChapters(true)}
+            aria-label="Chọn tập hoặc chương khác"
+            className="group flex min-w-0 flex-1 flex-col items-center justify-center rounded-xl px-2 py-1 hover:bg-zinc-800/60 active:scale-[0.99] transition cursor-pointer"
           >
-            <SlidersHorizontal className="h-5 w-5" aria-hidden="true" />
+            <span className="max-w-full truncate text-[11px] font-medium text-zinc-400">
+              {comic.title}
+            </span>
+            <span className="flex max-w-full items-center gap-1 text-sm font-bold text-white">
+              <span className="truncate">{chapter.name}</span>
+              <ChevronDown
+                className="h-3.5 w-3.5 shrink-0 text-rose-400 transition group-hover:translate-y-0.5"
+                aria-hidden="true"
+              />
+            </span>
           </button>
+
+          {/* Right Quick Actions */}
+          <div className="flex shrink-0 items-center gap-1">
+            <button
+              type="button"
+              onClick={quickToggleMode}
+              title={isPaged ? "Đổi sang Lướt dọc" : "Đổi sang Bấm từng trang"}
+              className="flex h-10 items-center gap-1.5 rounded-xl border border-zinc-800 bg-zinc-900/90 px-2.5 text-xs font-semibold text-zinc-200 hover:border-zinc-700 active:scale-95 transition cursor-pointer"
+            >
+              {isPaged ? (
+                <>
+                  <BookOpen className="h-3.5 w-3.5 text-rose-400" aria-hidden="true" />
+                  <span>Bấm</span>
+                </>
+              ) : (
+                <>
+                  <GalleryVerticalEnd
+                    className="h-3.5 w-3.5 text-rose-400"
+                    aria-hidden="true"
+                  />
+                  <span>Lướt</span>
+                </>
+              )}
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                const nowFav = toggleFavorite(comic.id);
+                showToast(nowFav ? "Đã thêm vào Yêu thích" : "Đã bỏ Yêu thích", 1600);
+              }}
+              aria-label={isFavorite ? "Bỏ yêu thích" : "Thêm vào yêu thích"}
+              className={`flex h-10 w-10 items-center justify-center rounded-xl transition active:scale-95 cursor-pointer ${
+                isFavorite
+                  ? "bg-rose-500/15 text-rose-400"
+                  : "text-zinc-300 hover:bg-zinc-800/80"
+              }`}
+            >
+              <Heart
+                className={`h-4.5 w-4.5 ${isFavorite ? "fill-current" : ""}`}
+                aria-hidden="true"
+              />
+            </button>
+
+            <button
+              type="button"
+              onClick={toggleFullscreen}
+              aria-label={isFullscreen ? "Thoát toàn màn hình" : "Toàn màn hình"}
+              className="hidden sm:flex h-10 w-10 items-center justify-center rounded-xl text-zinc-300 hover:bg-zinc-800/80 active:scale-95 transition cursor-pointer"
+            >
+              {isFullscreen ? (
+                <Minimize2 className="h-4.5 w-4.5" aria-hidden="true" />
+              ) : (
+                <Maximize2 className="h-4.5 w-4.5" aria-hidden="true" />
+              )}
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setShowSettings((s) => !s)}
+              aria-label="Cài đặt đọc truyện"
+              className="flex h-10 w-10 items-center justify-center rounded-xl text-zinc-200 hover:bg-zinc-800/80 active:scale-95 transition cursor-pointer"
+            >
+              <SlidersHorizontal className="h-5 w-5" aria-hidden="true" />
+            </button>
+          </div>
         </div>
       </header>
 
-      {/* Main Vertical Scroll Pages */}
-      <main
-        onClick={() => {
-          if (showSettings) {
-            setShowSettings(false);
-          } else {
-            setShowHud((s) => !s);
-          }
-        }}
-        className={`mx-auto min-h-screen cursor-pointer select-none ${
-          prefs.widthMode === "full" ? "max-w-3xl px-0" : "max-w-3xl px-3"
-        }`}
-      >
-        {pages.length === 0 ? (
-          <div className="flex min-h-screen flex-col items-center justify-center px-6 text-center">
-            <p className="text-base font-semibold text-zinc-200">
-              Chương này chưa có trang ảnh nào
-            </p>
-            <p className="mt-1 text-xs text-zinc-500">
-              Hãy tải ảnh (.webp, .jpg, .png) vào thư mục trên Google Drive.
-            </p>
-          </div>
-        ) : (
-          <div
-            className="flex flex-col"
-            style={{ gap: `${prefs.pageGap}px` }}
-          >
-            {pages.map((page, idx) => {
-              const hasRatio = Boolean(page.width && page.height);
-              const isLoaded = Boolean(loadedMap[idx]);
-              return (
-                <div
-                  key={page.id}
-                  ref={(el) => {
-                    pageRefs.current[idx] = el;
-                  }}
-                  data-page-idx={idx}
-                  className="relative w-full bg-zinc-950"
-                  style={
-                    hasRatio && !isLoaded
-                      ? { aspectRatio: `${page.width} / ${page.height}` }
-                      : undefined
-                  }
-                >
-                  {!isLoaded && (
-                    <div className="absolute inset-0 flex items-center justify-center bg-zinc-900/60">
-                      <span className="rounded-full bg-zinc-800/90 px-3 py-1 text-xs font-medium text-zinc-400">
-                        Trang {idx + 1}
-                      </span>
-                    </div>
-                  )}
-                  <img
-                    src={page.url}
-                    alt={`${comic.title} - ${chapter.name} - Trang ${idx + 1}`}
-                    loading={idx < 3 ? "eager" : "lazy"}
-                    decoding="async"
-                    onLoad={() =>
-                      setLoadedMap((prev) => (prev[idx] ? prev : { ...prev, [idx]: true }))
-                    }
-                    className="block w-full h-auto"
-                  />
-                </div>
-              );
-            })}
-          </div>
-        )}
-
-        {/* End-of-Chapter Footer Navigation */}
-        <section
-          onClick={(e) => e.stopPropagation()}
-          className="mx-auto max-w-md px-4 py-12 pb-28 space-y-3 text-center"
+      {/* Main Reader Viewport */}
+      {isPaged ? (
+        <main
+          onClick={handlePagedClick}
+          onDoubleClick={(e) => {
+            e.stopPropagation();
+            setZoomed((z) => !z);
+          }}
+          onTouchStart={handlePagedTouchStart}
+          onTouchEnd={handlePagedTouchEnd}
+          className="relative mx-auto flex min-h-[100dvh] w-full max-w-5xl items-center justify-center select-none cursor-pointer overflow-auto"
         >
-          <p className="text-xs font-medium uppercase tracking-wider text-zinc-500">
-            Hết {chapter.name}
-          </p>
-
-          {nextChapter ? (
-            <Link
-              href={`/read/${encodeURIComponent(comic.id)}/${encodeURIComponent(
-                nextChapter.id
-              )}`}
-              className="flex h-13 w-full items-center justify-center gap-2 rounded-2xl bg-rose-600 px-5 text-sm font-bold text-white shadow-lg shadow-rose-950/50 active:scale-[0.98] transition"
-            >
-              <span className="truncate">Đọc tiếp: {nextChapter.name}</span>
-              <ChevronRight className="h-5 w-5 shrink-0" aria-hidden="true" />
-            </Link>
+          {pages.length === 0 || !activePage ? (
+            <div className="flex min-h-[100dvh] flex-col items-center justify-center px-6 text-center">
+              <p className="text-base font-semibold text-zinc-200">
+                Chương này chưa có trang ảnh nào
+              </p>
+              <p className="mt-1 text-xs text-zinc-500">
+                Hãy tải ảnh (.webp, .jpg, .png) vào thư mục trên Google Drive.
+              </p>
+            </div>
           ) : (
-            <div className="rounded-2xl border border-zinc-800 bg-zinc-900/70 p-4 text-sm text-zinc-300">
-              Bạn đã đọc đến chương mới nhất!
+            <div
+              className={`relative flex w-full items-center justify-center ${
+                prefs.pageFit === "screen" && !zoomed
+                  ? "h-[100dvh] px-0 sm:px-3"
+                  : "min-h-[100dvh] py-2"
+              }`}
+            >
+              {!loadedMap[currentPage] && (
+                <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
+                  <span className="rounded-full bg-zinc-900/90 border border-zinc-800 px-3.5 py-1.5 text-xs font-medium text-zinc-400">
+                    Đang tải trang {currentPage + 1}/{pages.length}...
+                  </span>
+                </div>
+              )}
+
+              {activeErrRetry > 0 && !loadedMap[currentPage] ? (
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    retryPageImage(currentPage);
+                  }}
+                  className="z-10 flex items-center gap-2 rounded-xl border border-zinc-700 bg-zinc-900 px-4 py-2.5 text-xs font-semibold text-zinc-200 cursor-pointer"
+                >
+                  <RotateCcw className="h-4 w-4 text-rose-400" aria-hidden="true" />
+                  <span>Tải lại trang {currentPage + 1}</span>
+                </button>
+              ) : (
+                <img
+                  key={`${activePage.id}-${activeErrRetry}`}
+                  src={activeSrc}
+                  alt={`${comic.title} - ${chapter.name} - Trang ${currentPage + 1}`}
+                  decoding="async"
+                  onLoad={() =>
+                    setLoadedMap((prev) =>
+                      prev[currentPage] ? prev : { ...prev, [currentPage]: true }
+                    )
+                  }
+                  onError={() => retryPageImage(currentPage)}
+                  className={`transition-transform duration-200 ${
+                    zoomed
+                      ? "w-[175%] max-w-none cursor-zoom-out"
+                      : prefs.pageFit === "screen"
+                        ? "max-h-[100dvh] max-w-full w-auto h-auto object-contain"
+                        : "w-full max-w-3xl h-auto"
+                  }`}
+                />
+              )}
+
+              {/* Subtle desktop/HUD edge navigation cues */}
+              {showHud && !zoomed && (
+                <>
+                  <div className="pointer-events-none hidden sm:flex absolute left-3 top-1/2 -translate-y-1/2 h-11 w-11 items-center justify-center rounded-full bg-black/45 border border-white/10 text-white/70">
+                    <ChevronLeft className="h-5 w-5" aria-hidden="true" />
+                  </div>
+                  <div className="pointer-events-none hidden sm:flex absolute right-3 top-1/2 -translate-y-1/2 h-11 w-11 items-center justify-center rounded-full bg-black/45 border border-white/10 text-white/70">
+                    <ChevronRight className="h-5 w-5" aria-hidden="true" />
+                  </div>
+                </>
+              )}
+
+              {/* Quick Floating Next Chapter CTA on last page */}
+              {currentPage === pages.length - 1 && nextChapter && !showEndOverlay && (
+                <Link
+                  href={`/read/${encodeURIComponent(comic.id)}/${encodeURIComponent(
+                    nextChapter.id
+                  )}`}
+                  onClick={(e) => e.stopPropagation()}
+                  className={`fixed z-20 flex items-center gap-2 rounded-full bg-rose-600/95 px-4 py-2 text-xs font-bold text-white shadow-xl shadow-rose-950/60 backdrop-blur-md active:scale-95 transition ${
+                    showHud ? "bottom-22" : "bottom-5"
+                  }`}
+                >
+                  <span className="truncate max-w-[210px]">
+                    Đọc tiếp: {nextChapter.name}
+                  </span>
+                  <ChevronRight className="h-4 w-4 shrink-0" aria-hidden="true" />
+                </Link>
+              )}
+            </div>
+          )}
+        </main>
+      ) : (
+        <main
+          onClick={() => {
+            if (showSettings) {
+              setShowSettings(false);
+            } else {
+              setShowHud((s) => !s);
+            }
+          }}
+          className={`mx-auto min-h-screen cursor-pointer select-none ${widthClass}`}
+        >
+          {pages.length === 0 ? (
+            <div className="flex min-h-screen flex-col items-center justify-center px-6 text-center">
+              <p className="text-base font-semibold text-zinc-200">
+                Chương này chưa có trang ảnh nào
+              </p>
+              <p className="mt-1 text-xs text-zinc-500">
+                Hãy tải ảnh (.webp, .jpg, .png) vào thư mục trên Google Drive.
+              </p>
+            </div>
+          ) : (
+            <div className="flex flex-col" style={{ gap: `${prefs.pageGap}px` }}>
+              {pages.map((page, idx) => {
+                const hasRatio = Boolean(page.width && page.height);
+                const isLoaded = Boolean(loadedMap[idx]);
+                const retryCount = errorMap[idx] ?? 0;
+                const src =
+                  retryCount > 0
+                    ? `${page.url}${page.url.includes("?") ? "&" : "?"}r=${retryCount}`
+                    : page.url;
+
+                return (
+                  <div
+                    key={page.id}
+                    ref={(el) => {
+                      pageRefs.current[idx] = el;
+                    }}
+                    data-page-idx={idx}
+                    className="relative w-full bg-zinc-950"
+                    style={
+                      hasRatio && !isLoaded
+                        ? { aspectRatio: `${page.width} / ${page.height}` }
+                        : undefined
+                    }
+                  >
+                    {!isLoaded && (
+                      <div className="absolute inset-0 flex min-h-[180px] items-center justify-center bg-zinc-900/60">
+                        {retryCount > 0 ? (
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              retryPageImage(idx);
+                            }}
+                            className="z-10 flex items-center gap-1.5 rounded-xl border border-zinc-700 bg-zinc-900 px-3 py-1.5 text-xs font-semibold text-zinc-200 cursor-pointer"
+                          >
+                            <RotateCcw
+                              className="h-3.5 w-3.5 text-rose-400"
+                              aria-hidden="true"
+                            />
+                            <span>Thử lại trang {idx + 1}</span>
+                          </button>
+                        ) : (
+                          <span className="rounded-full bg-zinc-800/90 px-3 py-1 text-xs font-medium text-zinc-400">
+                            Trang {idx + 1}
+                          </span>
+                        )}
+                      </div>
+                    )}
+                    <img
+                      src={src}
+                      alt={`${comic.title} - ${chapter.name} - Trang ${idx + 1}`}
+                      loading={idx < 3 ? "eager" : "lazy"}
+                      decoding="async"
+                      onLoad={() =>
+                        setLoadedMap((prev) =>
+                          prev[idx] ? prev : { ...prev, [idx]: true }
+                        )
+                      }
+                      onError={() => retryPageImage(idx)}
+                      className="block w-full h-auto"
+                    />
+                  </div>
+                );
+              })}
             </div>
           )}
 
-          <div className="flex gap-3">
-            {prevChapter && (
+          {/* End-of-Chapter Footer Navigation */}
+          <section
+            onClick={(e) => e.stopPropagation()}
+            className="mx-auto max-w-md px-4 py-12 pb-28 space-y-3 text-center"
+          >
+            <p className="text-xs font-medium uppercase tracking-wider text-zinc-500">
+              Hết {chapter.name}
+            </p>
+
+            {nextChapter ? (
               <Link
                 href={`/read/${encodeURIComponent(comic.id)}/${encodeURIComponent(
-                  prevChapter.id
+                  nextChapter.id
                 )}`}
-                className="flex h-11 flex-1 items-center justify-center gap-1.5 rounded-xl border border-zinc-800 bg-zinc-900 text-xs font-semibold text-zinc-200 active:scale-95 transition"
+                className="flex h-13 w-full items-center justify-center gap-2 rounded-2xl bg-rose-600 px-5 text-sm font-bold text-white shadow-lg shadow-rose-950/50 active:scale-[0.98] transition"
               >
-                <ChevronLeft className="h-4 w-4" aria-hidden="true" />
-                <span>Chương trước</span>
+                <span className="truncate">Đọc tiếp: {nextChapter.name}</span>
+                <ChevronRight className="h-5 w-5 shrink-0" aria-hidden="true" />
               </Link>
+            ) : (
+              <div className="rounded-2xl border border-zinc-800 bg-zinc-900/70 p-4 text-sm text-zinc-300">
+                Bạn đã đọc đến chương mới nhất!
+              </div>
             )}
-            <Link
-              href={`/comic/${encodeURIComponent(comic.id)}`}
-              className="flex h-11 flex-1 items-center justify-center gap-1.5 rounded-xl border border-zinc-800 bg-zinc-900 text-xs font-semibold text-zinc-200 active:scale-95 transition"
-            >
-              <List className="h-4 w-4" aria-hidden="true" />
-              <span>Danh sách chương</span>
-            </Link>
-          </div>
-        </section>
-      </main>
 
-      {/* Settings Bottom Sheet */}
-      {showSettings && (
-        <div
-          onClick={(e) => e.stopPropagation()}
-          className="fixed inset-x-0 bottom-0 z-40 safe-bottom rounded-t-3xl border-t border-zinc-800 bg-[#121217]/95 p-5 backdrop-blur-2xl shadow-2xl"
-        >
-          <div className="mx-auto max-w-xl space-y-5">
-            <div className="flex items-center justify-between">
-              <h2 className="text-sm font-bold text-white">Cài đặt hiển thị</h2>
+            <div className="flex gap-2.5">
+              {prevChapter && (
+                <Link
+                  href={`/read/${encodeURIComponent(comic.id)}/${encodeURIComponent(
+                    prevChapter.id
+                  )}`}
+                  className="flex h-11 flex-1 items-center justify-center gap-1.5 rounded-xl border border-zinc-800 bg-zinc-900 text-xs font-semibold text-zinc-200 active:scale-95 transition"
+                >
+                  <ChevronLeft className="h-4 w-4" aria-hidden="true" />
+                  <span>Chương trước</span>
+                </Link>
+              )}
               <button
                 type="button"
-                onClick={() => setShowSettings(false)}
-                aria-label="Đóng cài đặt"
-                className="flex h-9 w-9 items-center justify-center rounded-xl bg-zinc-800 text-zinc-300 cursor-pointer"
+                onClick={() => setShowChapters(true)}
+                className="flex h-11 flex-1 items-center justify-center gap-1.5 rounded-xl border border-zinc-800 bg-zinc-900 text-xs font-semibold text-zinc-200 active:scale-95 transition cursor-pointer"
               >
-                <X className="h-4 w-4" aria-hidden="true" />
+                <List className="h-4 w-4" aria-hidden="true" />
+                <span>Chọn tập ({comic.chapters.length})</span>
               </button>
             </div>
+          </section>
+        </main>
+      )}
 
-            <div className="space-y-2">
-              <p className="text-xs font-medium text-zinc-400">
-                Khoảng cách giữa các trang
+      {/* Corner Floating Page Badge when HUD is hidden */}
+      {!showHud && !anyModalOpen && prefs.showPageBadge && pages.length > 0 && (
+        <button
+          type="button"
+          onClick={() => setShowPageGrid(true)}
+          aria-label="Mở lưới chọn nhanh trang"
+          className="fixed bottom-4 right-4 z-20 rounded-full border border-white/10 bg-black/70 px-3 py-1 text-[11px] font-bold tabular-nums text-zinc-200 backdrop-blur-md transition hover:bg-black/90 cursor-pointer safe-bottom"
+        >
+          {currentPage + 1}/{pages.length}
+        </button>
+      )}
+
+      {/* Floating Auto-Scroll Pause Pill when HUD hidden */}
+      {autoScrolling && !showHud && !isPaged && (
+        <button
+          type="button"
+          onClick={() => setAutoScrolling(false)}
+          className="fixed bottom-4 left-4 z-20 flex items-center gap-1.5 rounded-full border border-rose-500/40 bg-rose-600/90 px-3.5 py-1.5 text-xs font-semibold text-white shadow-lg backdrop-blur-md cursor-pointer safe-bottom"
+        >
+          <Pause className="h-3.5 w-3.5" aria-hidden="true" />
+          <span>Dừng cuộn ({prefs.autoScrollSpeed}x)</span>
+        </button>
+      )}
+
+      {/* Transient Toast Pill */}
+      {toastText && (
+        <div className="pointer-events-none fixed top-20 inset-x-0 z-50 flex justify-center px-4">
+          <div className="rounded-full border border-zinc-700/80 bg-zinc-900/95 px-4 py-1.5 text-xs font-medium text-zinc-100 shadow-xl backdrop-blur-md">
+            {toastText}
+          </div>
+        </div>
+      )}
+
+      {/* End-of-Chapter Modal in Paged Mode */}
+      {showEndOverlay && (
+        <div
+          onClick={() => setShowEndOverlay(false)}
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-sm rounded-3xl border border-zinc-800 bg-[#121217] p-5 text-center space-y-4 shadow-2xl"
+          >
+            <div>
+              <p className="text-xs font-semibold uppercase tracking-wider text-zinc-500">
+                Hoàn thành {chapter.name}
               </p>
-              <div className="grid grid-cols-3 gap-2">
-                {(
-                  [
-                    { value: 0, label: "Liền mạch (0px)" },
-                    { value: 6, label: "Nhẹ (6px)" },
-                    { value: 16, label: "Rộng (16px)" },
-                  ] as const
-                ).map((opt) => (
-                  <button
-                    key={opt.value}
-                    type="button"
-                    onClick={() => updatePrefs({ ...prefs, pageGap: opt.value })}
-                    className={`h-11 rounded-xl text-xs font-semibold transition cursor-pointer ${
-                      prefs.pageGap === opt.value
-                        ? "bg-rose-600 text-white"
-                        : "border border-zinc-800 bg-zinc-900 text-zinc-300"
-                    }`}
-                  >
-                    {opt.label}
-                  </button>
-                ))}
-              </div>
+              <h2 className="mt-1 text-base font-bold text-white">{comic.title}</h2>
             </div>
 
-            <div className="space-y-2">
-              <p className="text-xs font-medium text-zinc-400">Chiều rộng trang</p>
-              <div className="grid grid-cols-2 gap-2">
-                {(
-                  [
-                    { value: "full", label: "Tràn viền iPhone (100%)" },
-                    { value: "padded", label: "Có lề hai bên" },
-                  ] as const
-                ).map((opt) => (
-                  <button
-                    key={opt.value}
-                    type="button"
-                    onClick={() => updatePrefs({ ...prefs, widthMode: opt.value })}
-                    className={`h-11 rounded-xl text-xs font-semibold transition cursor-pointer ${
-                      prefs.widthMode === opt.value
-                        ? "bg-rose-600 text-white"
-                        : "border border-zinc-800 bg-zinc-900 text-zinc-300"
-                    }`}
-                  >
-                    {opt.label}
-                  </button>
-                ))}
+            {nextChapter ? (
+              <Link
+                href={`/read/${encodeURIComponent(comic.id)}/${encodeURIComponent(
+                  nextChapter.id
+                )}`}
+                className="flex h-12 w-full items-center justify-center gap-2 rounded-2xl bg-rose-600 px-4 text-sm font-bold text-white shadow-lg shadow-rose-950/50 active:scale-95 transition"
+              >
+                <span className="truncate">Đọc tiếp: {nextChapter.name}</span>
+                <ChevronRight className="h-4 w-4 shrink-0" aria-hidden="true" />
+              </Link>
+            ) : (
+              <div className="rounded-2xl border border-zinc-800 bg-zinc-900 p-3 text-xs text-zinc-300">
+                Bạn đã đọc đến chương mới nhất!
               </div>
+            )}
+
+            <div className="grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  setShowEndOverlay(false);
+                  setShowChapters(true);
+                }}
+                className="flex h-11 items-center justify-center gap-1.5 rounded-xl border border-zinc-800 bg-zinc-900 text-xs font-semibold text-zinc-200 cursor-pointer"
+              >
+                <List className="h-4 w-4" aria-hidden="true" />
+                <span>Chọn tập</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => jumpToPage(0)}
+                className="flex h-11 items-center justify-center gap-1.5 rounded-xl border border-zinc-800 bg-zinc-900 text-xs font-semibold text-zinc-200 cursor-pointer"
+              >
+                <RotateCcw className="h-4 w-4" aria-hidden="true" />
+                <span>Đọc lại đầu tập</span>
+              </button>
             </div>
           </div>
         </div>
       )}
 
+      {/* Drawers & Settings Sheet */}
+      {showChapters && (
+        <ChapterDrawer
+          comic={comic}
+          currentChapter={chapter}
+          prevChapter={prevChapter}
+          nextChapter={nextChapter}
+          readChapterIds={readChapterIds}
+          currentPage={currentPage}
+          totalPages={pages.length}
+          onClose={() => setShowChapters(false)}
+        />
+      )}
+
+      {showPageGrid && (
+        <PageGridDrawer
+          pages={pages}
+          currentPage={currentPage}
+          onSelectPage={jumpToPage}
+          onClose={() => setShowPageGrid(false)}
+        />
+      )}
+
+      {showSettings && (
+        <SettingsSheet
+          prefs={prefs}
+          onChange={updatePrefs}
+          onClose={() => setShowSettings(false)}
+        />
+      )}
+
       {/* Bottom Floating Thumb-Zone HUD */}
       <footer
-        className={`fixed bottom-0 inset-x-0 z-30 safe-bottom border-t border-zinc-800/70 bg-[#09090b]/85 backdrop-blur-xl transition-all duration-200 ${
-          showHud && !showSettings
+        className={`fixed bottom-0 inset-x-0 z-30 safe-bottom border-t border-zinc-800/70 bg-[#09090b]/88 backdrop-blur-xl transition-all duration-200 ${
+          showHud && !anyModalOpen
             ? "translate-y-0 opacity-100"
             : "translate-y-full opacity-0 pointer-events-none"
         }`}
       >
-        <div className="mx-auto flex max-w-3xl items-center gap-2 px-3 pt-2.5 pb-1">
+        <div className="mx-auto flex max-w-4xl items-center gap-1.5 sm:gap-2 px-2.5 sm:px-4 pt-2.5 pb-1">
           {prevChapter ? (
             <Link
               href={`/read/${encodeURIComponent(comic.id)}/${encodeURIComponent(
                 prevChapter.id
               )}`}
               aria-label="Chương trước"
-              className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border border-zinc-800 bg-zinc-900 text-zinc-200 active:scale-95 transition"
+              title={`Tập trước: ${prevChapter.name}`}
+              className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-zinc-800 bg-zinc-900 text-zinc-200 active:scale-95 transition"
             >
               <ChevronLeft className="h-5 w-5" aria-hidden="true" />
             </Link>
           ) : (
-            <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border border-zinc-900 bg-zinc-950 text-zinc-700">
+            <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-zinc-900 bg-zinc-950 text-zinc-700">
               <ChevronLeft className="h-5 w-5" aria-hidden="true" />
             </span>
           )}
 
-          <div className="flex flex-1 items-center gap-3 px-2">
+          {/* Mode-specific left quick button (Prev Page or Auto-Scroll) */}
+          {isPaged ? (
+            <button
+              type="button"
+              onClick={() => stepPaged(-1)}
+              aria-label="Trang trước"
+              className="flex h-10 px-2.5 shrink-0 items-center justify-center rounded-xl border border-zinc-800 bg-zinc-900 text-xs font-semibold text-zinc-200 active:scale-95 transition cursor-pointer"
+            >
+              Trước
+            </button>
+          ) : (
+            <button
+              type="button"
+              onClick={() => setAutoScrolling((v) => !v)}
+              aria-label={autoScrolling ? "Dừng tự cuộn" : "Tự động cuộn"}
+              title={autoScrolling ? "Dừng tự cuộn" : "Tự động cuộn"}
+              className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border active:scale-95 transition cursor-pointer ${
+                autoScrolling
+                  ? "border-rose-500 bg-rose-600 text-white"
+                  : "border-zinc-800 bg-zinc-900 text-zinc-200"
+              }`}
+            >
+              {autoScrolling ? (
+                <Pause className="h-4 w-4" aria-hidden="true" />
+              ) : (
+                <Play className="h-4 w-4" aria-hidden="true" />
+              )}
+            </button>
+          )}
+
+          {/* Scrubber + Page Grid Trigger */}
+          <div className="flex flex-1 items-center gap-2 px-1">
             <input
               type="range"
               min={0}
@@ -424,10 +1048,68 @@ export function VerticalReader({
               aria-label="Thanh trượt chuyển trang"
               className="h-2 w-full accent-rose-500 cursor-pointer"
             />
-            <span className="w-16 shrink-0 text-right text-xs font-semibold tabular-nums text-zinc-300">
-              {pages.length > 0 ? `${currentPage + 1}/${pages.length}` : "0/0"}
-            </span>
+            <button
+              type="button"
+              onClick={() => setShowPageGrid(true)}
+              title="Mở lưới chọn nhanh trang"
+              className="flex h-8 shrink-0 items-center gap-1 rounded-lg border border-zinc-800 bg-zinc-900 px-2 text-xs font-semibold tabular-nums text-zinc-200 hover:border-zinc-700 cursor-pointer"
+            >
+              <Grid2x2 className="h-3.5 w-3.5 text-rose-400" aria-hidden="true" />
+              <span>
+                {pages.length > 0 ? `${currentPage + 1}/${pages.length}` : "0/0"}
+              </span>
+            </button>
           </div>
+
+          {/* Mode-specific right quick button (Next Page + Zoom, or Top + Chapters) */}
+          {isPaged ? (
+            <>
+              <button
+                type="button"
+                onClick={() => setZoomed((z) => !z)}
+                aria-label={zoomed ? "Thu nhỏ trang" : "Phóng to trang"}
+                className={`hidden sm:flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border active:scale-95 transition cursor-pointer ${
+                  zoomed
+                    ? "border-rose-500 bg-rose-600/20 text-rose-300"
+                    : "border-zinc-800 bg-zinc-900 text-zinc-200"
+                }`}
+              >
+                {zoomed ? (
+                  <ZoomOut className="h-4 w-4" aria-hidden="true" />
+                ) : (
+                  <ZoomIn className="h-4 w-4" aria-hidden="true" />
+                )}
+              </button>
+              <button
+                type="button"
+                onClick={() => stepPaged(1)}
+                aria-label="Trang sau"
+                className="flex h-10 px-2.5 shrink-0 items-center justify-center rounded-xl bg-rose-600 text-xs font-semibold text-white active:scale-95 transition cursor-pointer"
+              >
+                Sau
+              </button>
+            </>
+          ) : (
+            <button
+              type="button"
+              onClick={() => jumpToPage(0)}
+              aria-label="Về đầu tập"
+              title="Về đầu tập"
+              className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-zinc-800 bg-zinc-900 text-zinc-200 active:scale-95 transition cursor-pointer"
+            >
+              <ArrowUpToLine className="h-4 w-4" aria-hidden="true" />
+            </button>
+          )}
+
+          <button
+            type="button"
+            onClick={() => setShowChapters(true)}
+            aria-label="Mở danh sách tập"
+            title="Chọn tập"
+            className="hidden sm:flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-zinc-800 bg-zinc-900 text-zinc-200 active:scale-95 transition cursor-pointer"
+          >
+            <List className="h-4.5 w-4.5" aria-hidden="true" />
+          </button>
 
           {nextChapter ? (
             <Link
@@ -435,12 +1117,13 @@ export function VerticalReader({
                 nextChapter.id
               )}`}
               aria-label="Chương sau"
-              className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border border-zinc-800 bg-zinc-900 text-zinc-200 active:scale-95 transition"
+              title={`Tập sau: ${nextChapter.name}`}
+              className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-zinc-800 bg-zinc-900 text-zinc-200 active:scale-95 transition"
             >
               <ChevronRight className="h-5 w-5" aria-hidden="true" />
             </Link>
           ) : (
-            <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border border-zinc-900 bg-zinc-950 text-zinc-700">
+            <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-zinc-900 bg-zinc-950 text-zinc-700">
               <ChevronRight className="h-5 w-5" aria-hidden="true" />
             </span>
           )}

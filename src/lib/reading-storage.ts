@@ -3,20 +3,35 @@ import type { ReadingProgress } from "@/types/comic";
 const PROGRESS_KEY = "koharu_reader_progress_v1";
 const PREFS_KEY = "koharu_reader_prefs_v1";
 const READ_CHAPS_KEY = "koharu_reader_read_chapters_v1";
+const FAVORITES_KEY = "koharu_reader_favorites_v1";
 const STORAGE_EVENT = "koharu-reader-storage-change";
 
+export type ReadingMode = "vertical" | "paged-ltr" | "paged-rtl";
+export type PageFitMode = "screen" | "width";
+
 export interface ReaderPrefs {
+  readingMode: ReadingMode;
   pageGap: 0 | 6 | 16;
-  widthMode: "full" | "padded";
+  widthMode: "full" | "padded" | "compact";
+  pageFit: PageFitMode;
+  brightness: 100 | 85 | 70 | 55;
+  showPageBadge: boolean;
+  autoScrollSpeed: 1 | 2 | 3;
 }
 
 export const DEFAULT_PREFS: ReaderPrefs = {
+  readingMode: "vertical",
   pageGap: 0,
   widthMode: "full",
+  pageFit: "screen",
+  brightness: 100,
+  showPageBadge: true,
+  autoScrollSpeed: 1,
 };
 
 export const EMPTY_PROGRESS: Record<string, ReadingProgress> = {};
 export const EMPTY_READ_CHAPS: Record<string, string[]> = {};
+export const EMPTY_FAVORITES: Record<string, boolean> = {};
 
 let cachedProgressRaw: string | null = null;
 let cachedProgressVal: Record<string, ReadingProgress> = EMPTY_PROGRESS;
@@ -26,6 +41,9 @@ let cachedReadVal: Record<string, string[]> = EMPTY_READ_CHAPS;
 
 let cachedPrefsRaw: string | null = null;
 let cachedPrefsVal: ReaderPrefs = DEFAULT_PREFS;
+
+let cachedFavRaw: string | null = null;
+let cachedFavVal: Record<string, boolean> = EMPTY_FAVORITES;
 
 export function subscribeStorage(callback: () => void): () => void {
   if (typeof window === "undefined") return () => {};
@@ -50,7 +68,9 @@ export function loadAllProgress(): Record<string, ReadingProgress> {
     const raw = localStorage.getItem(PROGRESS_KEY);
     if (raw === cachedProgressRaw) return cachedProgressVal;
     cachedProgressRaw = raw;
-    cachedProgressVal = raw ? (JSON.parse(raw) as Record<string, ReadingProgress>) : EMPTY_PROGRESS;
+    cachedProgressVal = raw
+      ? (JSON.parse(raw) as Record<string, ReadingProgress>)
+      : EMPTY_PROGRESS;
     return cachedProgressVal;
   } catch {
     return EMPTY_PROGRESS;
@@ -63,7 +83,9 @@ export function loadReadChapters(): Record<string, string[]> {
     const raw = localStorage.getItem(READ_CHAPS_KEY);
     if (raw === cachedReadRaw) return cachedReadVal;
     cachedReadRaw = raw;
-    cachedReadVal = raw ? (JSON.parse(raw) as Record<string, string[]>) : EMPTY_READ_CHAPS;
+    cachedReadVal = raw
+      ? (JSON.parse(raw) as Record<string, string[]>)
+      : EMPTY_READ_CHAPS;
     return cachedReadVal;
   } catch {
     return EMPTY_READ_CHAPS;
@@ -82,6 +104,21 @@ export function loadReaderPrefs(): ReaderPrefs {
     return cachedPrefsVal;
   } catch {
     return DEFAULT_PREFS;
+  }
+}
+
+export function loadFavorites(): Record<string, boolean> {
+  if (typeof window === "undefined") return EMPTY_FAVORITES;
+  try {
+    const raw = localStorage.getItem(FAVORITES_KEY);
+    if (raw === cachedFavRaw) return cachedFavVal;
+    cachedFavRaw = raw;
+    cachedFavVal = raw
+      ? (JSON.parse(raw) as Record<string, boolean>)
+      : EMPTY_FAVORITES;
+    return cachedFavVal;
+  } catch {
+    return EMPTY_FAVORITES;
   }
 }
 
@@ -106,6 +143,83 @@ export function saveReadingProgress(progress: ReadingProgress): void {
     notifyStorageChange();
   } catch {
     // Ignore quota errors in private mode
+  }
+}
+
+export function removeReadingProgress(comicId: string): void {
+  if (typeof window === "undefined") return;
+  try {
+    const all = { ...loadAllProgress() };
+    if (!(comicId in all)) return;
+    delete all[comicId];
+    const nextRaw = JSON.stringify(all);
+    cachedProgressRaw = nextRaw;
+    cachedProgressVal = all;
+    localStorage.setItem(PROGRESS_KEY, nextRaw);
+    notifyStorageChange();
+  } catch {
+    // Ignore storage errors
+  }
+}
+
+export function setChapterReadState(
+  comicId: string,
+  chapterId: string,
+  isRead: boolean
+): void {
+  if (typeof window === "undefined") return;
+  try {
+    const chaps = { ...loadReadChapters() };
+    const existing = chaps[comicId] ?? [];
+    if (isRead) {
+      if (existing.includes(chapterId)) return;
+      chaps[comicId] = [...existing, chapterId];
+    } else {
+      if (!existing.includes(chapterId)) return;
+      chaps[comicId] = existing.filter((id) => id !== chapterId);
+    }
+    const nextRaw = JSON.stringify(chaps);
+    cachedReadRaw = nextRaw;
+    cachedReadVal = chaps;
+    localStorage.setItem(READ_CHAPS_KEY, nextRaw);
+    notifyStorageChange();
+  } catch {
+    // Ignore storage errors
+  }
+}
+
+export function markAllChaptersRead(comicId: string, chapterIds: string[]): void {
+  if (typeof window === "undefined") return;
+  try {
+    const chaps = { ...loadReadChapters(), [comicId]: [...chapterIds] };
+    const nextRaw = JSON.stringify(chaps);
+    cachedReadRaw = nextRaw;
+    cachedReadVal = chaps;
+    localStorage.setItem(READ_CHAPS_KEY, nextRaw);
+    notifyStorageChange();
+  } catch {
+    // Ignore storage errors
+  }
+}
+
+export function toggleFavorite(comicId: string): boolean {
+  if (typeof window === "undefined") return false;
+  try {
+    const favs = { ...loadFavorites() };
+    const next = !favs[comicId];
+    if (next) {
+      favs[comicId] = true;
+    } else {
+      delete favs[comicId];
+    }
+    const nextRaw = JSON.stringify(favs);
+    cachedFavRaw = nextRaw;
+    cachedFavVal = favs;
+    localStorage.setItem(FAVORITES_KEY, nextRaw);
+    notifyStorageChange();
+    return next;
+  } catch {
+    return false;
   }
 }
 

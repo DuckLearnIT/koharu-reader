@@ -5,9 +5,11 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
   AlertTriangle,
+  ArrowUpDown,
   BookOpen,
   Clock,
   FolderSync,
+  Heart,
   RefreshCw,
   Search,
   Sparkles,
@@ -15,9 +17,13 @@ import {
 } from "lucide-react";
 import type { ComicSeries, DriveDiagnostic } from "@/types/comic";
 import {
+  EMPTY_FAVORITES,
   EMPTY_PROGRESS,
   loadAllProgress,
+  loadFavorites,
+  removeReadingProgress,
   subscribeStorage,
+  toggleFavorite,
 } from "@/lib/reading-storage";
 
 interface LibraryViewProps {
@@ -26,12 +32,14 @@ interface LibraryViewProps {
   diagnostic?: DriveDiagnostic;
 }
 
-type FilterMode = "all" | "oneshot" | "series";
+type FilterMode = "all" | "favorites" | "reading" | "oneshot" | "series";
+type SortMode = "name" | "updated" | "lastRead";
 
 export function LibraryView({ comics, isDemo, diagnostic }: LibraryViewProps) {
   const router = useRouter();
   const [query, setQuery] = useState("");
   const [filter, setFilter] = useState<FilterMode>("all");
+  const [sortMode, setSortMode] = useState<SortMode>("name");
   const [isSyncing, setIsSyncing] = useState(false);
   const [syncMessage, setSyncMessage] = useState<string | null>(null);
   const [liveDiagnostic, setLiveDiagnostic] = useState<DriveDiagnostic | undefined>(diagnostic);
@@ -44,22 +52,42 @@ export function LibraryView({ comics, isDemo, diagnostic }: LibraryViewProps) {
     loadAllProgress,
     () => EMPTY_PROGRESS
   );
+  const favoritesMap = useSyncExternalStore(
+    subscribeStorage,
+    loadFavorites,
+    () => EMPTY_FAVORITES
+  );
 
   const continueList = useMemo(() => {
     return Object.values(progressMap)
       .sort((a, b) => b.updatedAt - a.updatedAt)
-      .slice(0, 6);
+      .slice(0, 8);
   }, [progressMap]);
 
   const filteredComics = useMemo(() => {
     const q = query.trim().toLowerCase();
-    return comics.filter((c) => {
+    const list = comics.filter((c) => {
+      if (filter === "favorites" && !favoritesMap[c.id]) return false;
+      if (filter === "reading" && !progressMap[c.id]) return false;
       if (filter === "oneshot" && !c.isOneshot) return false;
       if (filter === "series" && c.isOneshot) return false;
       if (q && !c.title.toLowerCase().includes(q)) return false;
       return true;
     });
-  }, [comics, filter, query]);
+    if (sortMode === "updated") {
+      return [...list].sort((a, b) =>
+        (b.modifiedTime || "").localeCompare(a.modifiedTime || "")
+      );
+    }
+    if (sortMode === "lastRead") {
+      return [...list].sort((a, b) => {
+        const ta = progressMap[a.id]?.updatedAt ?? 0;
+        const tb = progressMap[b.id]?.updatedAt ?? 0;
+        return tb - ta;
+      });
+    }
+    return list;
+  }, [comics, favoritesMap, filter, progressMap, query, sortMode]);
 
   async function handleSync() {
     if (isSyncing) return;
@@ -155,6 +183,8 @@ export function LibraryView({ comics, isDemo, diagnostic }: LibraryViewProps) {
             {(
               [
                 { id: "all", label: "Tất cả" },
+                { id: "favorites", label: "Yêu thích" },
+                { id: "reading", label: "Đang đọc" },
                 { id: "oneshot", label: "Oneshot" },
                 { id: "series", label: "Nhiều chap" },
               ] as const
@@ -165,7 +195,7 @@ export function LibraryView({ comics, isDemo, diagnostic }: LibraryViewProps) {
                   key={tab.id}
                   type="button"
                   onClick={() => setFilter(tab.id)}
-                  className={`h-9 shrink-0 rounded-full px-4 text-xs font-semibold transition cursor-pointer ${
+                  className={`h-9 shrink-0 rounded-full px-3.5 text-xs font-semibold transition cursor-pointer ${
                     active
                       ? "bg-rose-600 text-white shadow-sm shadow-rose-950/60"
                       : "bg-zinc-900 text-zinc-400 border border-zinc-800 hover:text-zinc-200"
@@ -175,8 +205,31 @@ export function LibraryView({ comics, isDemo, diagnostic }: LibraryViewProps) {
                 </button>
               );
             })}
+            <button
+              type="button"
+              onClick={() =>
+                setSortMode((prev) =>
+                  prev === "name"
+                    ? "updated"
+                    : prev === "updated"
+                      ? "lastRead"
+                      : "name"
+                )
+              }
+              title="Đổi thứ tự sắp xếp"
+              className="ml-auto flex h-9 shrink-0 items-center gap-1.5 rounded-full border border-zinc-800 bg-zinc-900 px-3 text-xs font-medium text-zinc-300 hover:text-white cursor-pointer"
+            >
+              <ArrowUpDown className="h-3.5 w-3.5 text-rose-400" aria-hidden="true" />
+              <span>
+                {sortMode === "name"
+                  ? "Tên A-Z"
+                  : sortMode === "updated"
+                    ? "Mới nhất"
+                    : "Vừa đọc"}
+              </span>
+            </button>
             {syncMessage && (
-              <span className="ml-auto shrink-0 text-xs font-medium text-emerald-400">
+              <span className="shrink-0 text-xs font-medium text-emerald-400">
                 {syncMessage}
               </span>
             )}
@@ -228,41 +281,70 @@ export function LibraryView({ comics, isDemo, diagnostic }: LibraryViewProps) {
               <h2>Đọc tiếp</h2>
             </div>
             <div className="flex gap-3 overflow-x-auto pb-1 no-scrollbar">
-              {continueList.map((item) => (
-                <Link
-                  key={item.comicId}
-                  href={`/read/${encodeURIComponent(item.comicId)}/${encodeURIComponent(
-                    item.chapterId
-                  )}`}
-                  className="flex w-64 shrink-0 items-center gap-3 rounded-xl border border-zinc-800/90 bg-zinc-900/75 p-2.5 active:scale-[0.98] transition"
-                >
-                  <div className="h-16 w-12 shrink-0 overflow-hidden rounded-lg bg-zinc-800">
-                    {item.coverUrl ? (
-                      <img
-                        src={item.coverUrl}
-                        alt={item.comicTitle}
-                        className="h-full w-full object-cover"
-                        loading="lazy"
-                      />
-                    ) : (
-                      <div className="flex h-full w-full items-center justify-center text-zinc-600">
-                        <BookOpen className="h-4 w-4" aria-hidden="true" />
+              {continueList.map((item) => {
+                const pct = Math.min(
+                  100,
+                  Math.max(
+                    4,
+                    Math.round(((item.pageIndex + 1) / Math.max(1, item.totalPages)) * 100)
+                  )
+                );
+                return (
+                  <div
+                    key={item.comicId}
+                    className="relative flex w-68 shrink-0 items-center rounded-xl border border-zinc-800/90 bg-zinc-900/75 overflow-hidden"
+                  >
+                    <Link
+                      href={`/read/${encodeURIComponent(item.comicId)}/${encodeURIComponent(
+                        item.chapterId
+                      )}`}
+                      className="flex min-w-0 flex-1 items-center gap-3 p-2.5 pr-8 active:scale-[0.98] transition"
+                    >
+                      <div className="h-16 w-12 shrink-0 overflow-hidden rounded-lg bg-zinc-800">
+                        {item.coverUrl ? (
+                          <img
+                            src={item.coverUrl}
+                            alt={item.comicTitle}
+                            className="h-full w-full object-cover"
+                            loading="lazy"
+                          />
+                        ) : (
+                          <div className="flex h-full w-full items-center justify-center text-zinc-600">
+                            <BookOpen className="h-4 w-4" aria-hidden="true" />
+                          </div>
+                        )}
                       </div>
-                    )}
+                      <div className="min-w-0 flex-1">
+                        <p className="truncate text-sm font-semibold text-zinc-100">
+                          {item.comicTitle}
+                        </p>
+                        <p className="truncate text-xs text-rose-400 mt-0.5">
+                          {item.chapterName}
+                        </p>
+                        <p className="text-[11px] text-zinc-400 mt-0.5">
+                          Trang {item.pageIndex + 1} / {item.totalPages} ({pct}%)
+                        </p>
+                      </div>
+                    </Link>
+
+                    <button
+                      type="button"
+                      onClick={() => removeReadingProgress(item.comicId)}
+                      aria-label={`Xóa ${item.comicTitle} khỏi Đọc tiếp`}
+                      className="absolute right-1.5 top-1.5 flex h-6 w-6 items-center justify-center rounded-md text-zinc-500 hover:bg-zinc-800 hover:text-zinc-200 cursor-pointer"
+                    >
+                      <X className="h-3.5 w-3.5" aria-hidden="true" />
+                    </button>
+
+                    <div className="pointer-events-none absolute inset-x-0 bottom-0 h-0.5 bg-zinc-800">
+                      <div
+                        className="h-full bg-rose-500"
+                        style={{ width: `${pct}%` }}
+                      />
+                    </div>
                   </div>
-                  <div className="min-w-0 flex-1">
-                    <p className="truncate text-sm font-semibold text-zinc-100">
-                      {item.comicTitle}
-                    </p>
-                    <p className="truncate text-xs text-rose-400 mt-0.5">
-                      {item.chapterName}
-                    </p>
-                    <p className="text-[11px] text-zinc-400 mt-0.5">
-                      Trang {item.pageIndex + 1} / {item.totalPages}
-                    </p>
-                  </div>
-                </Link>
-              ))}
+                );
+              })}
             </div>
           </section>
         )}
@@ -356,6 +438,19 @@ export function LibraryView({ comics, isDemo, diagnostic }: LibraryViewProps) {
             <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5">
               {filteredComics.map((comic) => {
                 const progress = progressMap[comic.id];
+                const isFav = Boolean(favoritesMap[comic.id]);
+                const pct = progress
+                  ? Math.min(
+                      100,
+                      Math.max(
+                        5,
+                        Math.round(
+                          ((progress.pageIndex + 1) / Math.max(1, progress.totalPages)) *
+                            100
+                        )
+                      )
+                    )
+                  : 0;
                 return (
                   <Link
                     key={comic.id}
@@ -376,13 +471,42 @@ export function LibraryView({ comics, isDemo, diagnostic }: LibraryViewProps) {
                         </div>
                       )}
                       <div className="pointer-events-none absolute inset-x-0 bottom-0 h-16 bg-gradient-to-t from-black/80 to-transparent" />
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.preventDefault();
+                          e.stopPropagation();
+                          toggleFavorite(comic.id);
+                        }}
+                        aria-label={
+                          isFav ? `Bỏ yêu thích ${comic.title}` : `Yêu thích ${comic.title}`
+                        }
+                        className={`absolute left-2 top-2 flex h-7 w-7 items-center justify-center rounded-full backdrop-blur-sm transition cursor-pointer ${
+                          isFav
+                            ? "bg-rose-600/90 text-white"
+                            : "bg-black/55 text-zinc-300 hover:text-white"
+                        }`}
+                      >
+                        <Heart
+                          className={`h-3.5 w-3.5 ${isFav ? "fill-current" : ""}`}
+                          aria-hidden="true"
+                        />
+                      </button>
                       <span className="absolute right-2 top-2 rounded-md bg-black/75 px-2 py-0.5 text-[11px] font-semibold text-zinc-100 backdrop-blur-sm">
                         {comic.isOneshot ? "Oneshot" : `${comic.chapterCount} chap`}
                       </span>
                       {progress && (
-                        <span className="absolute left-2 bottom-2 rounded-md bg-rose-600/90 px-2 py-0.5 text-[10px] font-semibold text-white">
-                          Đang đọc
-                        </span>
+                        <>
+                          <span className="absolute left-2 bottom-2.5 rounded-md bg-rose-600/90 px-2 py-0.5 text-[10px] font-semibold text-white">
+                            {progress.chapterName} • {pct}%
+                          </span>
+                          <div className="pointer-events-none absolute inset-x-0 bottom-0 h-1 bg-black/50">
+                            <div
+                              className="h-full bg-rose-500"
+                              style={{ width: `${pct}%` }}
+                            />
+                          </div>
+                        </>
                       )}
                     </div>
                     <div className="p-2.5">
