@@ -318,6 +318,22 @@ export function saveBulkComicMeta(entries: Record<string, ComicTagMeta>): void {
   }
 }
 
+export function splitParodies(raw?: string | string[] | null): string[] {
+  if (!raw) return [];
+  const parts = Array.isArray(raw) ? raw : String(raw).split(/[,;]+/);
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const item of parts) {
+    const clean = String(item ?? "").trim();
+    const key = clean.toLowerCase();
+    if (clean && !seen.has(key)) {
+      seen.add(key);
+      out.push(clean);
+    }
+  }
+  return out;
+}
+
 export function resolveComicMeta(
   comic: ComicSeries,
   localMap: Record<string, ComicTagMeta>

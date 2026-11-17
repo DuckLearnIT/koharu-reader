@@ -108,8 +108,12 @@ function parseTagMetaJson(text: string): ComicTagMeta {
     summary?: unknown;
   };
 
+  const parodies = Array.isArray(parsed.parody)
+    ? normalizeTagArray(parsed.parody, 5)
+    : normalizeTagArray(String(parsed.parody ?? "").split(/[,;]+/), 5);
+
   return {
-    parody: String(parsed.parody ?? "").trim() || undefined,
+    parody: parodies.join(", ") || undefined,
     characters: normalizeTagArray(parsed.characters, 10),
     tags: normalizeTagArray(parsed.tags, 10).map((t) => t.toLowerCase()),
     summary: String(parsed.summary ?? "").trim() || undefined,

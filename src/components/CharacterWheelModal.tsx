@@ -16,7 +16,7 @@ import {
   X,
 } from "lucide-react";
 import type { ComicSeries, ComicTagMeta, ReadingProgress } from "@/types/comic";
-import { resolveComicMeta } from "@/lib/reading-storage";
+import { resolveComicMeta, splitParodies } from "@/lib/reading-storage";
 
 interface WheelPoolItem {
   label: string;
@@ -126,9 +126,7 @@ export function CharacterWheelModal({
       const rawKeys =
         wheelMode === "char"
           ? resolved.characters
-          : resolved.parody
-            ? [resolved.parody]
-            : [];
+          : splitParodies(resolved.parody);
 
       for (const raw of rawKeys) {
         const clean = raw.trim();

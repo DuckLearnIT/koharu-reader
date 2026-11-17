@@ -33,6 +33,7 @@ import {
   loadReadChapters,
   loadReaderPrefs,
   loadUiTheme,
+  splitParodies,
   markAllChaptersRead,
   resolveComicMeta,
   saveReaderPrefs,
@@ -287,18 +288,21 @@ export function ComicDetailClient({ comic }: ComicDetailClientProps) {
                 {cMeta.summary && (
                   <p className="text-zinc-300 leading-relaxed">{cMeta.summary}</p>
                 )}
-                {cMeta.parody && (
+                {splitParodies(cMeta.parody).length > 0 && (
                   <div className="flex flex-wrap items-center gap-1.5">
                     <span className="inline-flex items-center gap-1 text-[11px] font-medium text-zinc-400 mr-1">
                       <Tv className="h-3.5 w-3.5 text-violet-400" aria-hidden="true" />
                       Parody:
                     </span>
-                    <Link
-                      href={`/?tag=${encodeURIComponent(`parody:${cMeta.parody}`)}`}
-                      className="rounded-lg border border-violet-500/35 bg-violet-500/15 px-2.5 py-0.5 text-[11px] font-semibold text-violet-200 hover:border-violet-400 transition"
-                    >
-                      {cMeta.parody}
-                    </Link>
+                    {splitParodies(cMeta.parody).map((pName) => (
+                      <Link
+                        key={pName}
+                        href={`/?tag=${encodeURIComponent(`parody:${pName}`)}`}
+                        className="rounded-lg border border-violet-500/35 bg-violet-500/15 px-2.5 py-0.5 text-[11px] font-semibold text-violet-200 hover:border-violet-400 transition"
+                      >
+                        {pName}
+                      </Link>
+                    ))}
                   </div>
                 )}
                 {cMeta.characters.length > 0 && (

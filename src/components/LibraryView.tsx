@@ -33,6 +33,7 @@ import {
   loadAllProgress,
   loadFavorites,
   loadReadChapters,
+  splitParodies,
   loadUiTheme,
   removeReadingProgress,
   resolveComicMeta,
@@ -154,9 +155,9 @@ export function LibraryView({
     for (const c of comics) {
       const m = resolvedMetaById[c.id];
       if (!m) continue;
-      if (m.parody) {
-        const key = m.parody.toLowerCase();
-        const cur = parodies.get(key) ?? { label: m.parody, count: 0 };
+      for (const p of splitParodies(m.parody)) {
+        const key = p.toLowerCase();
+        const cur = parodies.get(key) ?? { label: p, count: 0 };
         cur.count += 1;
         parodies.set(key, cur);
       }
@@ -192,7 +193,7 @@ export function LibraryView({
       if (tagFilter) {
         const target = tagFilter.value.toLowerCase();
         if (tagFilter.kind === "parody") {
-          if ((m?.parody ?? "").toLowerCase() !== target) return false;
+          if (!splitParodies(m?.parody).some((p) => p.toLowerCase() === target)) return false;
         } else if (tagFilter.kind === "char") {
           if (!m?.characters.some((ch) => ch.toLowerCase() === target)) return false;
         } else if (tagFilter.kind === "tag") {
@@ -955,19 +956,22 @@ export function LibraryView({
                           <div className="space-y-1.5">
                             {hasMeta && (
                               <div className="flex flex-wrap items-center gap-1">
-                                {cMeta?.parody && (
-                                  <button
-                                    type="button"
-                                    onClick={(e) => {
-                                      e.preventDefault();
-                                      e.stopPropagation();
-                                      setTagFilter({ kind: "parody", value: cMeta.parody! });
-                                    }}
-                                    className="max-w-full truncate rounded-md border border-violet-500/35 bg-violet-500/15 px-1.5 py-0.5 text-[10px] font-medium text-violet-200 hover:border-violet-400 cursor-pointer"
-                                  >
-                                    {cMeta.parody}
-                                  </button>
-                                )}
+                                {splitParodies(cMeta?.parody)
+                                  .slice(0, 2)
+                                  .map((pName) => (
+                                    <button
+                                      key={pName}
+                                      type="button"
+                                      onClick={(e) => {
+                                        e.preventDefault();
+                                        e.stopPropagation();
+                                        setTagFilter({ kind: "parody", value: pName });
+                                      }}
+                                      className="max-w-full truncate rounded-md border border-violet-500/35 bg-violet-500/15 px-1.5 py-0.5 text-[10px] font-medium text-violet-200 hover:border-violet-400 cursor-pointer"
+                                    >
+                                      {pName}
+                                    </button>
+                                  ))}
                                 {chars.slice(0, 2).map((chName) => (
                                   <button
                                     key={chName}
