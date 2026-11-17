@@ -107,7 +107,7 @@ export function TagManagerModal({
     };
     if (!res.ok || !data.meta) {
       if (data.needsKey) setShowKeyInput(true);
-      throw new Error(data.error || "Lỗi gọi Gemini API");
+      throw new Error(data.error || "Lỗi gọi AI API");
     }
     return data.meta;
   }
@@ -279,10 +279,10 @@ export function TagManagerModal({
                 <KeyRound className="h-4 w-4 text-amber-400" aria-hidden="true" />
                 <span>
                   {hasServerKey
-                    ? "Đã có GEMINI_API_KEY trên server (sẵn sàng quét AI)"
+                    ? "Đã có AI API Key trên server (sẵn sàng quét AI)"
                     : browserKey
-                      ? "Đang dùng Gemini API key đã lưu trên trình duyệt"
-                      : "Cần Gemini API Key để quét AI tự động"}
+                      ? "Đang dùng AI API key đã lưu trên trình duyệt"
+                      : "Cần Gemini / DeepSeek API Key để quét AI tự động"}
                 </span>
               </div>
               <button
@@ -303,7 +303,7 @@ export function TagManagerModal({
                     setBrowserKey(e.target.value);
                     saveAiKey(e.target.value);
                   }}
-                  placeholder="Dán AIza... (hoặc đặt GEMINI_API_KEY trên Vercel)"
+                  placeholder="Dán AIza... (Gemini) hoặc sk-... (DeepSeek)"
                   className="h-10 flex-1 rounded-xl border border-white/15 bg-zinc-900 px-3 text-sm text-zinc-100 placeholder:text-zinc-500 focus:border-cyan-400 focus:outline-none"
                 />
               </div>
@@ -322,7 +322,7 @@ export function TagManagerModal({
                 {isScanning ? (
                   <>
                     <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
-                    <span>Gemini Vision đang phân tích bìa & trang truyện...</span>
+                    <span>AI đang phân tích bìa & tên truyện...</span>
                   </>
                 ) : (
                   <>
