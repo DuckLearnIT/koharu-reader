@@ -4,6 +4,7 @@ import type {
   ComicChapter,
   ComicPage,
   ComicSeries,
+  ComicTagMeta,
   DriveDiagnostic,
 } from "@/types/comic";
 import { DEMO_COMICS, findDemoChapter, findDemoComic } from "@/lib/demo-data";
@@ -179,6 +180,70 @@ function toImageProxyUrl(fileId: string, modifiedTime?: string | null): string {
   return `/api/image/${encodeURIComponent(fileId)}?v=${v}`;
 }
 
+async function fetchDriveMetaSidecar(
+  drive: drive_v3.Drive,
+  children: drive_v3.Schema$File[]
+): Promise<Partial<ComicTagMeta> | null> {
+  const metaFile = children.find(
+    (f) => f.name?.toLowerCase() === "koharu.meta.json" && f.id
+  );
+  if (!metaFile?.id) return null;
+  try {
+    const res = await drive.files.get(
+      { fileId: metaFile.id, alt: "media", supportsAllDrives: true },
+      { responseType: "text" }
+    );
+    const raw =
+      typeof res.data === "string" ? res.data : JSON.stringify(res.data ?? {});
+    const parsed = JSON.parse(raw) as {
+      parody?: unknown;
+      source_game?: unknown;
+      characters?: unknown;
+      tags?: unknown;
+      summary?: unknown;
+    };
+    const parody = String(parsed.parody ?? parsed.source_game ?? "").trim();
+    const characters = Array.isArray(parsed.characters)
+      ? parsed.characters.map((c) => String(c).trim()).filter(Boolean)
+      : [];
+    const tags = Array.isArray(parsed.tags)
+      ? parsed.tags.map((t) => String(t).trim()).filter(Boolean)
+      : [];
+    const summary = String(parsed.summary ?? "").trim();
+    return { parody, characters, tags, summary };
+  } catch {
+    return null;
+  }
+}
+
+export async function fetchDriveImageBase64(
+  fileId: string
+): Promise<{ mimeType: string; base64: string } | null> {
+  if (!isDriveConfigured() || !fileId || !/^[a-zA-Z0-9_-]+$/.test(fileId)) {
+    return null;
+  }
+  try {
+    const drive = getDriveClient();
+    const meta = await drive.files.get({
+      fileId,
+      fields: "mimeType, size",
+      supportsAllDrives: true,
+    });
+    const mimeType = meta.data.mimeType || "image/webp";
+    const mediaRes = await drive.files.get(
+      { fileId, alt: "media", supportsAllDrives: true },
+      { responseType: "arraybuffer" }
+    );
+    const buf = Buffer.from(mediaRes.data as ArrayBuffer);
+    if (buf.length === 0 || buf.length > 8 * 1024 * 1024) {
+      return null;
+    }
+    return { mimeType, base64: buf.toString("base64") };
+  } catch {
+    return null;
+  }
+}
+
 export async function fetchLibraryFromDrive(): Promise<{
   comics: ComicSeries[];
   isDemo: boolean;
@@ -274,6 +339,7 @@ export async function fetchLibraryFromDrive(): Promise<{
           .sort((a, b) => naturalCompare(a.name!, b.name!));
 
         const explicitCover = directImages.find((img) => isCoverFile(img));
+        const sidecarMeta = await fetchDriveMetaSidecar(drive, children);
 
         if (subFolders.length > 0) {
           const chapters: ComicChapter[] = subFolders.map((sub, idx) => ({
@@ -286,14 +352,21 @@ export async function fetchLibraryFromDrive(): Promise<{
           let coverUrl = explicitCover
             ? toImageProxyUrl(explicitCover.id!, explicitCover.modifiedTime)
             : "";
+          const sampleIds: string[] = [];
+          if (explicitCover?.id) sampleIds.push(explicitCover.id);
 
-          if (!coverUrl && chapters.length > 0) {
+          if (chapters.length > 0) {
             const firstChFiles = await listFolderChildren(drive, chapters[0].id);
-            const firstImg = firstChFiles
+            const chImgs = firstChFiles
               .filter((f) => isImageFile(f) && f.id && f.name)
-              .sort((a, b) => naturalCompare(a.name!, b.name!))[0];
-            if (firstImg?.id) {
-              coverUrl = toImageProxyUrl(firstImg.id, firstImg.modifiedTime);
+              .sort((a, b) => naturalCompare(a.name!, b.name!));
+            if (!coverUrl && chImgs[0]?.id) {
+              coverUrl = toImageProxyUrl(chImgs[0].id, chImgs[0].modifiedTime);
+            }
+            for (const im of chImgs.slice(0, 3)) {
+              if (im.id && !sampleIds.includes(im.id)) {
+                sampleIds.push(im.id);
+              }
             }
           }
 
@@ -311,6 +384,11 @@ export async function fetchLibraryFromDrive(): Promise<{
             isOneshot: false,
             modifiedTime: latestModified,
             chapters,
+            parody: sidecarMeta?.parody || undefined,
+            characters: sidecarMeta?.characters,
+            tags: sidecarMeta?.tags,
+            summary: sidecarMeta?.summary || undefined,
+            sampleImageIds: sampleIds.slice(0, 3),
           };
         }
 
@@ -320,6 +398,10 @@ export async function fetchLibraryFromDrive(): Promise<{
         const coverUrl = coverImg?.id
           ? toImageProxyUrl(coverImg.id, coverImg.modifiedTime)
           : "";
+        const sampleIds = [
+          coverImg?.id,
+          ...contentImages.slice(0, 3).map((x) => x.id),
+        ].filter((id): id is string => Boolean(id));
 
         return {
           id: folder.id,
@@ -328,6 +410,11 @@ export async function fetchLibraryFromDrive(): Promise<{
           chapterCount: 1,
           isOneshot: true,
           modifiedTime: folder.modifiedTime,
+          parody: sidecarMeta?.parody || undefined,
+          characters: sidecarMeta?.characters,
+          tags: sidecarMeta?.tags,
+          summary: sidecarMeta?.summary || undefined,
+          sampleImageIds: Array.from(new Set(sampleIds)).slice(0, 3),
           chapters: [
             {
               id: folder.id,

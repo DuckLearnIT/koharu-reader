@@ -8,6 +8,7 @@ import {
   ArrowUpDown,
   BookOpen,
   Clock,
+  Dices,
   FolderSync,
   Heart,
   Palette,
@@ -16,34 +17,60 @@ import {
   Search,
   Shuffle,
   Sparkles,
+  Tv,
+  User,
+  Wand2,
   X,
 } from "lucide-react";
 import type { ComicSeries, DriveDiagnostic } from "@/types/comic";
 import {
   DEFAULT_UI_THEME,
+  EMPTY_COMIC_META,
   EMPTY_FAVORITES,
   EMPTY_PROGRESS,
   EMPTY_READ_CHAPS,
+  loadAllComicMeta,
   loadAllProgress,
   loadFavorites,
   loadReadChapters,
   loadUiTheme,
   removeReadingProgress,
+  resolveComicMeta,
   saveUiTheme,
   subscribeStorage,
   toggleFavorite,
   type UiTheme,
 } from "@/lib/reading-storage";
 import { AsciiThemeBackdrop } from "@/components/AsciiThemeBackdrop";
+import { CharacterWheelModal } from "@/components/CharacterWheelModal";
+import { TagManagerModal } from "@/components/TagManagerModal";
 
 interface LibraryViewProps {
   comics: ComicSeries[];
   isDemo: boolean;
   diagnostic?: DriveDiagnostic;
+  initialTag?: string;
 }
 
 type FilterMode = "all" | "unread" | "favorites" | "reading" | "oneshot" | "series";
 type SortMode = "name" | "updated" | "lastRead";
+interface ActiveTagFilter {
+  kind: "char" | "parody" | "tag";
+  value: string;
+}
+
+function parseInitialTag(raw?: string): ActiveTagFilter | null {
+  if (!raw) return null;
+  const idx = raw.indexOf(":");
+  if (idx <= 0) return null;
+  const k = raw.slice(0, idx);
+  const v = raw.slice(idx + 1).trim();
+  if (!v) return null;
+  if (k === "char" || k === "parody" || k === "tag") {
+    return { kind: k, value: v };
+  }
+  return null;
+}
 
 const THEME_ORDER: UiTheme[] = ["obsidian", "lagoon-ascii", "sakura-ascii"];
 const THEME_LABELS: Record<UiTheme, string> = {
@@ -52,15 +79,25 @@ const THEME_LABELS: Record<UiTheme, string> = {
   "sakura-ascii": "Sakura ASCII",
 };
 
-export function LibraryView({ comics, isDemo, diagnostic }: LibraryViewProps) {
+export function LibraryView({
+  comics,
+  isDemo,
+  diagnostic,
+  initialTag,
+}: LibraryViewProps) {
   const router = useRouter();
   const [query, setQuery] = useState("");
   const [filter, setFilter] = useState<FilterMode>("all");
+  const [tagFilter, setTagFilter] = useState<ActiveTagFilter | null>(() =>
+    parseInitialTag(initialTag)
+  );
   const [sortMode, setSortMode] = useState<SortMode>("name");
   const [isSyncing, setIsSyncing] = useState(false);
   const [syncMessage, setSyncMessage] = useState<string | null>(null);
   const [liveDiagnostic, setLiveDiagnostic] = useState<DriveDiagnostic | undefined>(diagnostic);
   const [showGuide, setShowGuide] = useState(isDemo);
+  const [showWheel, setShowWheel] = useState(false);
+  const [showTagManager, setShowTagManager] = useState(false);
 
   const activeDiag = liveDiagnostic ?? diagnostic;
 
@@ -79,6 +116,11 @@ export function LibraryView({ comics, isDemo, diagnostic }: LibraryViewProps) {
     loadFavorites,
     () => EMPTY_FAVORITES
   );
+  const metaMap = useSyncExternalStore(
+    subscribeStorage,
+    loadAllComicMeta,
+    () => EMPTY_COMIC_META
+  );
   const uiTheme = useSyncExternalStore(
     subscribeStorage,
     loadUiTheme,
@@ -91,9 +133,54 @@ export function LibraryView({ comics, isDemo, diagnostic }: LibraryViewProps) {
       .slice(0, 8);
   }, [progressMap]);
 
+  const resolvedMetaById = useMemo(() => {
+    const out: Record<string, ReturnType<typeof resolveComicMeta>> = {};
+    for (const c of comics) {
+      out[c.id] = resolveComicMeta(c, metaMap);
+    }
+    return out;
+  }, [comics, metaMap]);
+
+  const untaggedCount = useMemo(() => {
+    return comics.filter((c) => {
+      const m = resolvedMetaById[c.id];
+      return !m?.parody && (!m?.characters || m.characters.length === 0) && (!m?.tags || m.tags.length === 0);
+    }).length;
+  }, [comics, resolvedMetaById]);
+
+  const topFacets = useMemo(() => {
+    const parodies = new Map<string, { label: string; count: number }>();
+    const chars = new Map<string, { label: string; count: number }>();
+    for (const c of comics) {
+      const m = resolvedMetaById[c.id];
+      if (!m) continue;
+      if (m.parody) {
+        const key = m.parody.toLowerCase();
+        const cur = parodies.get(key) ?? { label: m.parody, count: 0 };
+        cur.count += 1;
+        parodies.set(key, cur);
+      }
+      for (const ch of m.characters) {
+        const key = ch.toLowerCase();
+        const cur = chars.get(key) ?? { label: ch, count: 0 };
+        cur.count += 1;
+        chars.set(key, cur);
+      }
+    }
+    return {
+      parodies: Array.from(parodies.values())
+        .sort((a, b) => b.count - a.count)
+        .slice(0, 8),
+      characters: Array.from(chars.values())
+        .sort((a, b) => b.count - a.count)
+        .slice(0, 12),
+    };
+  }, [comics, resolvedMetaById]);
+
   const filteredComics = useMemo(() => {
     const q = query.trim().toLowerCase();
     const list = comics.filter((c) => {
+      const m = resolvedMetaById[c.id];
       const readSetLen = readChaptersMap[c.id]?.length ?? 0;
       const isStarted = Boolean(progressMap[c.id]) || readSetLen > 0;
       if (filter === "unread" && isStarted) return false;
@@ -101,7 +188,29 @@ export function LibraryView({ comics, isDemo, diagnostic }: LibraryViewProps) {
       if (filter === "reading" && !progressMap[c.id]) return false;
       if (filter === "oneshot" && !c.isOneshot) return false;
       if (filter === "series" && c.isOneshot) return false;
-      if (q && !c.title.toLowerCase().includes(q)) return false;
+
+      if (tagFilter) {
+        const target = tagFilter.value.toLowerCase();
+        if (tagFilter.kind === "parody") {
+          if ((m?.parody ?? "").toLowerCase() !== target) return false;
+        } else if (tagFilter.kind === "char") {
+          if (!m?.characters.some((ch) => ch.toLowerCase() === target)) return false;
+        } else if (tagFilter.kind === "tag") {
+          if (!m?.tags.some((t) => t.toLowerCase() === target)) return false;
+        }
+      }
+
+      if (q) {
+        const hay = [
+          c.title,
+          m?.parody ?? "",
+          ...(m?.characters ?? []),
+          ...(m?.tags ?? []),
+        ]
+          .join(" ")
+          .toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
       return true;
     });
     if (sortMode === "updated") {
@@ -117,7 +226,17 @@ export function LibraryView({ comics, isDemo, diagnostic }: LibraryViewProps) {
       });
     }
     return list;
-  }, [comics, favoritesMap, filter, progressMap, query, readChaptersMap, sortMode]);
+  }, [
+    comics,
+    favoritesMap,
+    filter,
+    progressMap,
+    query,
+    readChaptersMap,
+    resolvedMetaById,
+    sortMode,
+    tagFilter,
+  ]);
 
   function cycleTheme() {
     const idx = THEME_ORDER.indexOf(uiTheme);
@@ -215,37 +334,51 @@ export function LibraryView({ comics, isDemo, diagnostic }: LibraryViewProps) {
             </div>
           </div>
 
-          <div className="flex items-center gap-2 shrink-0">
+          <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={() => setShowWheel(true)}
+              aria-label="Mở vòng quay chọn nhân vật đọc hôm nay"
+              title="Vòng quay Gacha · Hôm nay đọc ai?"
+              className="flex h-11 min-w-[44px] items-center justify-center gap-1.5 rounded-xl border border-amber-400/30 bg-amber-500/12 px-2.5 sm:px-3 text-xs font-semibold text-amber-200 hover:border-amber-400/50 active:scale-95 transition cursor-pointer"
+            >
+              <Dices className="h-4 w-4 text-amber-300" aria-hidden="true" />
+              <span className="hidden md:inline">Vòng quay</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setShowTagManager(true)}
+              aria-label="Quản lý và quét AI tag nhân vật, parody"
+              title="AI Tự Gắn Tag Nhân Vật & Parody"
+              className="relative flex h-11 min-w-[44px] items-center justify-center gap-1.5 rounded-xl border border-white/10 bg-zinc-900/80 px-2.5 sm:px-3 text-xs font-medium text-zinc-200 hover:border-white/25 active:scale-95 transition cursor-pointer"
+            >
+              <Wand2 className="h-4 w-4 text-violet-400" aria-hidden="true" />
+              <span className="hidden md:inline">AI Tag</span>
+              {untaggedCount > 0 && (
+                <span className="absolute -right-1 -top-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-violet-600 px-1 text-[10px] font-bold text-white">
+                  {untaggedCount}
+                </span>
+              )}
+            </button>
+
             <button
               type="button"
               onClick={cycleTheme}
               aria-label={`Đổi giao diện (hiện tại: ${THEME_LABELS[uiTheme]})`}
               title={`Theme: ${THEME_LABELS[uiTheme]} (bấm để đổi)`}
-              className="flex h-11 items-center gap-1.5 rounded-xl border border-white/10 bg-zinc-900/80 px-3 text-xs font-medium text-zinc-200 hover:border-white/20 active:scale-95 transition cursor-pointer"
+              className="flex h-11 min-w-[44px] items-center justify-center gap-1.5 rounded-xl border border-white/10 bg-zinc-900/80 px-2.5 sm:px-3 text-xs font-medium text-zinc-200 hover:border-white/20 active:scale-95 transition cursor-pointer"
             >
               <Palette className={`h-4 w-4 ${accentText}`} aria-hidden="true" />
               <span className="hidden sm:inline">{THEME_LABELS[uiTheme]}</span>
             </button>
-
-            {comics.length > 1 && (
-              <button
-                type="button"
-                onClick={handleRandomPick}
-                aria-label="Đọc ngẫu nhiên một truyện"
-                title="Đọc ngẫu nhiên"
-                className="flex h-11 min-w-[44px] items-center justify-center gap-1.5 rounded-xl border border-white/10 bg-zinc-900/80 px-3 text-xs font-medium text-zinc-200 hover:border-white/20 active:scale-95 transition cursor-pointer"
-              >
-                <Shuffle className={`h-4 w-4 ${accentText}`} aria-hidden="true" />
-                <span className="hidden md:inline">Ngẫu nhiên</span>
-              </button>
-            )}
 
             <button
               type="button"
               onClick={handleSync}
               disabled={isSyncing}
               aria-label="Đồng bộ thư mục Google Drive"
-              className="flex h-11 min-w-[44px] items-center justify-center gap-2 rounded-xl border border-white/10 bg-zinc-900/80 px-3 text-xs font-medium text-zinc-200 hover:border-white/20 active:scale-95 transition cursor-pointer disabled:opacity-60"
+              className="flex h-11 min-w-[44px] items-center justify-center gap-2 rounded-xl border border-white/10 bg-zinc-900/80 px-2.5 sm:px-3 text-xs font-medium text-zinc-200 hover:border-white/20 active:scale-95 transition cursor-pointer disabled:opacity-60"
             >
               <RefreshCw
                 className={`h-4 w-4 ${accentText} ${isSyncing ? "animate-spin" : ""}`}
@@ -267,8 +400,8 @@ export function LibraryView({ comics, isDemo, diagnostic }: LibraryViewProps) {
               type="search"
               value={query}
               onChange={(e) => setQuery(e.target.value)}
-              placeholder="Tìm tên truyện..."
-              aria-label="Tìm tên truyện"
+              placeholder="Tìm tên truyện, nhân vật, parody hoặc tag..."
+              aria-label="Tìm tên truyện, nhân vật, parody hoặc tag"
               className="h-11 w-full rounded-xl border border-white/10 bg-zinc-900/75 pl-10 pr-11 text-base text-zinc-100 placeholder:text-zinc-500 focus:border-rose-500 focus:outline-none backdrop-blur-md"
             />
             {query && (
@@ -339,6 +472,76 @@ export function LibraryView({ comics, isDemo, diagnostic }: LibraryViewProps) {
               </span>
             )}
           </div>
+
+          {/* Doujinshi-style quick Parody & Character filter strip */}
+          {(tagFilter || topFacets.parodies.length > 0 || topFacets.characters.length > 0) && (
+            <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pt-0.5">
+              {tagFilter && (
+                <button
+                  type="button"
+                  onClick={() => setTagFilter(null)}
+                  className="flex h-7 shrink-0 items-center gap-1 rounded-lg bg-rose-600 px-2.5 text-[11px] font-semibold text-white cursor-pointer"
+                >
+                  <span>
+                    {tagFilter.kind === "parody"
+                      ? `Parody: ${tagFilter.value}`
+                      : tagFilter.kind === "char"
+                        ? `NV: ${tagFilter.value}`
+                        : `#${tagFilter.value}`}
+                  </span>
+                  <X className="h-3 w-3" aria-hidden="true" />
+                </button>
+              )}
+
+              {topFacets.parodies.map((p) => {
+                const active =
+                  tagFilter?.kind === "parody" &&
+                  tagFilter.value.toLowerCase() === p.label.toLowerCase();
+                return (
+                  <button
+                    key={`p-${p.label}`}
+                    type="button"
+                    onClick={() =>
+                      setTagFilter(active ? null : { kind: "parody", value: p.label })
+                    }
+                    className={`flex h-7 shrink-0 items-center gap-1 rounded-lg border px-2 text-[11px] font-medium transition cursor-pointer ${
+                      active
+                        ? "border-violet-400 bg-violet-600/35 text-white"
+                        : "border-violet-500/30 bg-violet-500/12 text-violet-200 hover:border-violet-400/60"
+                    }`}
+                  >
+                    <Tv className="h-3 w-3 shrink-0" aria-hidden="true" />
+                    <span>{p.label}</span>
+                    <span className="text-[10px] opacity-70 font-mono">{p.count}</span>
+                  </button>
+                );
+              })}
+
+              {topFacets.characters.map((ch) => {
+                const active =
+                  tagFilter?.kind === "char" &&
+                  tagFilter.value.toLowerCase() === ch.label.toLowerCase();
+                return (
+                  <button
+                    key={`c-${ch.label}`}
+                    type="button"
+                    onClick={() =>
+                      setTagFilter(active ? null : { kind: "char", value: ch.label })
+                    }
+                    className={`flex h-7 shrink-0 items-center gap-1 rounded-lg border px-2 text-[11px] font-medium transition cursor-pointer ${
+                      active
+                        ? "border-cyan-400 bg-cyan-500/35 text-white"
+                        : "border-cyan-500/30 bg-cyan-500/10 text-cyan-200 hover:border-cyan-400/60"
+                    }`}
+                  >
+                    <User className="h-3 w-3 shrink-0" aria-hidden="true" />
+                    <span>{ch.label}</span>
+                    <span className="text-[10px] opacity-70 font-mono">{ch.count}</span>
+                  </button>
+                );
+              })}
+            </div>
+          )}
         </div>
       </header>
 
@@ -553,12 +756,24 @@ export function LibraryView({ comics, isDemo, diagnostic }: LibraryViewProps) {
 
         {/* Comics Grid */}
         <section className="space-y-3">
-          <div className="flex items-center justify-between">
+          <div className="flex items-center justify-between gap-2">
             <div className="flex items-center gap-2 text-sm font-semibold text-zinc-200">
               <Sparkles className={`h-4 w-4 ${accentText}`} aria-hidden="true" />
               <h2>Thư viện của bạn</h2>
             </div>
-            <span className="text-xs font-mono text-zinc-400">{filteredComics.length} bộ</span>
+            <div className="flex items-center gap-2.5">
+              {comics.length > 1 && (
+                <button
+                  type="button"
+                  onClick={handleRandomPick}
+                  className="flex h-8 items-center gap-1.5 rounded-lg border border-white/10 bg-zinc-900/75 px-2.5 text-xs font-medium text-zinc-200 hover:border-white/25 cursor-pointer"
+                >
+                  <Shuffle className={`h-3.5 w-3.5 ${accentText}`} aria-hidden="true" />
+                  <span>Ngẫu nhiên</span>
+                </button>
+              )}
+              <span className="text-xs font-mono text-zinc-400">{filteredComics.length} bộ</span>
+            </div>
           </div>
 
           {filteredComics.length === 0 ? (
@@ -726,15 +941,62 @@ export function LibraryView({ comics, isDemo, diagnostic }: LibraryViewProps) {
                       )}
                     </div>
 
-                    <div className="flex flex-1 flex-col justify-between p-3 space-y-1">
+                    <div className="flex flex-1 flex-col justify-between p-3 space-y-2">
                       <h3 className="line-clamp-2 text-[13px] font-semibold leading-snug text-zinc-100 group-hover:text-white">
                         {comic.title}
                       </h3>
-                      {progress && (
-                        <p className="truncate text-[11px] font-mono tabular-nums text-zinc-400">
-                          {progress.chapterName} • {pct}%
-                        </p>
-                      )}
+
+                      {(() => {
+                        const cMeta = resolvedMetaById[comic.id];
+                        const chars = cMeta?.characters ?? [];
+                        const hasMeta = Boolean(cMeta?.parody || chars.length > 0);
+                        if (!hasMeta && !progress) return null;
+                        return (
+                          <div className="space-y-1.5">
+                            {hasMeta && (
+                              <div className="flex flex-wrap items-center gap-1">
+                                {cMeta?.parody && (
+                                  <button
+                                    type="button"
+                                    onClick={(e) => {
+                                      e.preventDefault();
+                                      e.stopPropagation();
+                                      setTagFilter({ kind: "parody", value: cMeta.parody! });
+                                    }}
+                                    className="max-w-full truncate rounded-md border border-violet-500/35 bg-violet-500/15 px-1.5 py-0.5 text-[10px] font-medium text-violet-200 hover:border-violet-400 cursor-pointer"
+                                  >
+                                    {cMeta.parody}
+                                  </button>
+                                )}
+                                {chars.slice(0, 2).map((chName) => (
+                                  <button
+                                    key={chName}
+                                    type="button"
+                                    onClick={(e) => {
+                                      e.preventDefault();
+                                      e.stopPropagation();
+                                      setTagFilter({ kind: "char", value: chName });
+                                    }}
+                                    className="max-w-full truncate rounded-md border border-cyan-500/30 bg-cyan-500/10 px-1.5 py-0.5 text-[10px] font-medium text-cyan-200 hover:border-cyan-400 cursor-pointer"
+                                  >
+                                    {chName}
+                                  </button>
+                                ))}
+                                {chars.length > 2 && (
+                                  <span className="text-[10px] font-mono text-zinc-400">
+                                    +{chars.length - 2}
+                                  </span>
+                                )}
+                              </div>
+                            )}
+                            {progress && (
+                              <p className="truncate text-[11px] font-mono tabular-nums text-zinc-400">
+                                {progress.chapterName} • {pct}%
+                              </p>
+                            )}
+                          </div>
+                        );
+                      })()}
                     </div>
                   </Link>
                 );
@@ -743,6 +1005,26 @@ export function LibraryView({ comics, isDemo, diagnostic }: LibraryViewProps) {
           )}
         </section>
       </main>
+
+      {showWheel && (
+        <CharacterWheelModal
+          comics={comics}
+          metaMap={metaMap}
+          progressMap={progressMap}
+          readChaptersMap={readChaptersMap}
+          onSelectFilter={(kind, val) => setTagFilter({ kind, value: val })}
+          onOpenTagManager={() => setShowTagManager(true)}
+          onClose={() => setShowWheel(false)}
+        />
+      )}
+
+      {showTagManager && (
+        <TagManagerModal
+          comics={comics}
+          metaMap={metaMap}
+          onClose={() => setShowTagManager(false)}
+        />
+      )}
     </div>
   );
 }

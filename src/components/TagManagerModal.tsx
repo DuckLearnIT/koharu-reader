@@ -1,0 +1,500 @@
+"use client";
+
+import { useEffect, useRef, useState } from "react";
+import {
+  CheckCircle2,
+  Download,
+  KeyRound,
+  Loader2,
+  Save,
+  Square,
+  Upload,
+  Wand2,
+  X,
+} from "lucide-react";
+import type { ComicSeries, ComicTagMeta } from "@/types/comic";
+import {
+  loadAiKey,
+  resolveComicMeta,
+  saveAiKey,
+  saveBulkComicMeta,
+  saveComicMeta,
+} from "@/lib/reading-storage";
+
+interface TagManagerModalProps {
+  comics: ComicSeries[];
+  metaMap: Record<string, ComicTagMeta>;
+  initialComic?: ComicSeries | null;
+  onClose: () => void;
+}
+
+export function TagManagerModal({
+  comics,
+  metaMap,
+  initialComic = null,
+  onClose,
+}: TagManagerModalProps) {
+  const [hasServerKey, setHasServerKey] = useState<boolean | null>(null);
+  const [browserKey, setBrowserKey] = useState(() => loadAiKey());
+  const [showKeyInput, setShowKeyInput] = useState(false);
+
+  // Batch scan state
+  const [isScanning, setIsScanning] = useState(false);
+  const [scanIndex, setScanIndex] = useState(0);
+  const [scanTotal, setScanTotal] = useState(0);
+  const [scanTitle, setScanTitle] = useState("");
+  const [rescanAll, setRescanAll] = useState(false);
+  const [statusMsg, setStatusMsg] = useState<string | null>(null);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const stopRef = useRef(false);
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
+
+  // Single comic edit state
+  const activeMeta = initialComic
+    ? resolveComicMeta(initialComic, metaMap)
+    : null;
+  const [editParody, setEditParody] = useState(activeMeta?.parody ?? "");
+  const [editChars, setEditChars] = useState(
+    activeMeta?.characters.join(", ") ?? ""
+  );
+  const [editTags, setEditTags] = useState(activeMeta?.tags.join(", ") ?? "");
+
+  useEffect(() => {
+    fetch("/api/ai-tags")
+      .then((r) => r.json())
+      .then((d: { hasServerKey?: boolean }) => {
+        const ok = Boolean(d?.hasServerKey);
+        setHasServerKey(ok);
+        if (!ok && !loadAiKey()) {
+          setShowKeyInput(true);
+        }
+      })
+      .catch(() => setHasServerKey(false));
+
+    return () => {
+      stopRef.current = true;
+    };
+  }, []);
+
+  const taggedCount = comics.filter((c) => {
+    const m = resolveComicMeta(c, metaMap);
+    return Boolean(m.parody || m.characters.length > 0 || m.tags.length > 0);
+  }).length;
+  const untaggedComics = comics.filter((c) => {
+    const m = resolveComicMeta(c, metaMap);
+    return !m.parody && m.characters.length === 0 && m.tags.length === 0;
+  });
+
+  async function scanOneComic(comic: ComicSeries): Promise<ComicTagMeta> {
+    const keyToUse = browserKey.trim() || undefined;
+    const res = await fetch("/api/ai-tags", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        comicId: comic.id,
+        title: comic.title,
+        coverUrl: comic.coverUrl,
+        sampleImageIds: comic.sampleImageIds,
+        chapterIds: comic.chapters.map((ch) => ch.id),
+        apiKey: keyToUse,
+      }),
+    });
+    const data = (await res.json()) as {
+      ok?: boolean;
+      meta?: ComicTagMeta;
+      error?: string;
+      needsKey?: boolean;
+    };
+    if (!res.ok || !data.meta) {
+      if (data.needsKey) setShowKeyInput(true);
+      throw new Error(data.error || "Lỗi gọi Gemini API");
+    }
+    return data.meta;
+  }
+
+  async function handleScanSingle() {
+    if (!initialComic || isScanning) return;
+    setErrorMsg(null);
+    setStatusMsg(null);
+    setIsScanning(true);
+    try {
+      const meta = await scanOneComic(initialComic);
+      saveComicMeta(initialComic.id, meta);
+      setEditParody(meta.parody ?? "");
+      setEditChars(meta.characters.join(", "));
+      setEditTags(meta.tags.join(", "));
+      setStatusMsg(
+        `Đã quét xong: ${meta.parody || "Chưa rõ parody"} · ${meta.characters.length} nhân vật`
+      );
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : String(err));
+    } finally {
+      setIsScanning(false);
+    }
+  }
+
+  function handleSaveManual() {
+    if (!initialComic) return;
+    const parseList = (raw: string) =>
+      Array.from(
+        new Set(
+          raw
+            .split(/[,;]+/)
+            .map((s) => s.trim())
+            .filter(Boolean)
+        )
+      );
+    const meta: ComicTagMeta = {
+      parody: editParody.trim() || undefined,
+      characters: parseList(editChars),
+      tags: parseList(editTags).map((t) => t.toLowerCase()),
+      summary: activeMeta?.summary,
+      updatedAt: Date.now(),
+      source: "manual",
+    };
+    saveComicMeta(initialComic.id, meta);
+    setStatusMsg("Đã lưu tag cho truyện!");
+  }
+
+  async function handleBatchScan() {
+    if (isScanning) return;
+    const targets = rescanAll ? comics : untaggedComics;
+    if (targets.length === 0) {
+      setStatusMsg("Toàn bộ thư viện đã có tag sẵn!");
+      return;
+    }
+
+    stopRef.current = false;
+    setErrorMsg(null);
+    setStatusMsg(null);
+    setIsScanning(true);
+    setScanTotal(targets.length);
+    setScanIndex(0);
+
+    let okCount = 0;
+    for (let i = 0; i < targets.length; i += 1) {
+      if (stopRef.current) break;
+      const comic = targets[i];
+      setScanIndex(i + 1);
+      setScanTitle(comic.title);
+      try {
+        const meta = await scanOneComic(comic);
+        saveComicMeta(comic.id, meta);
+        okCount += 1;
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : String(err);
+        setErrorMsg(`Dừng ở "${comic.title}": ${msg}`);
+        break;
+      }
+    }
+
+    setIsScanning(false);
+    setScanTitle("");
+    if (okCount > 0) {
+      setStatusMsg(`AI đã gắn tag thành công cho ${okCount}/${targets.length} truyện!`);
+    }
+  }
+
+  function handleExportJson() {
+    const merged: Record<string, ComicTagMeta> = {};
+    for (const c of comics) {
+      const m = resolveComicMeta(c, metaMap);
+      if (m.parody || m.characters.length > 0 || m.tags.length > 0) {
+        merged[c.id] = m;
+      }
+    }
+    const blob = new Blob([JSON.stringify(merged, null, 2)], {
+      type: "application/json",
+    });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = "koharu-tags.json";
+    a.click();
+    URL.revokeObjectURL(url);
+    setStatusMsg("Đã tải xuống file backup koharu-tags.json");
+  }
+
+  async function handleImportFile(e: React.ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    try {
+      const txt = await file.text();
+      const parsed = JSON.parse(txt) as Record<string, ComicTagMeta>;
+      if (parsed && typeof parsed === "object") {
+        saveBulkComicMeta(parsed);
+        setStatusMsg(`Đã nạp tag cho ${Object.keys(parsed).length} truyện!`);
+      }
+    } catch {
+      setErrorMsg("File JSON không hợp lệ.");
+    } finally {
+      e.target.value = "";
+    }
+  }
+
+  return (
+    <div
+      onClick={onClose}
+      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/75 p-0 sm:p-4 backdrop-blur-sm"
+    >
+      <div
+        onClick={(e) => e.stopPropagation()}
+        role="dialog"
+        aria-modal="true"
+        aria-label="AI Gắn Tag Nhân vật và Parody"
+        className="flex max-h-[90dvh] w-full max-w-xl flex-col overflow-hidden rounded-t-3xl sm:rounded-3xl border border-white/15 bg-[#0c0e15]/95 backdrop-blur-2xl shadow-2xl safe-bottom"
+      >
+        <div className="flex items-center justify-between border-b border-white/10 px-5 py-4">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-violet-600/20 border border-violet-500/40 text-violet-300">
+              <Wand2 className="h-4.5 w-4.5" aria-hidden="true" />
+            </div>
+            <div className="min-w-0">
+              <h2 className="truncate text-sm font-bold text-white">
+                {initialComic ? "Tag Nhân vật & Parody" : "AI Auto-Tag Thư Viện"}
+              </h2>
+              <p className="text-[11px] text-zinc-400">
+                {initialComic
+                  ? initialComic.title
+                  : `Đã gắn tag ${taggedCount}/${comics.length} bộ (${untaggedComics.length} bộ chưa có tag)`}
+              </p>
+            </div>
+          </div>
+
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Đóng quản lý tag"
+            className="flex h-10 w-10 items-center justify-center rounded-xl bg-zinc-800/80 text-zinc-300 hover:text-white cursor-pointer"
+          >
+            <X className="h-4 w-4" aria-hidden="true" />
+          </button>
+        </div>
+
+        <div className="flex-1 overflow-y-auto px-5 py-4 space-y-4">
+          {/* API Key config row */}
+          <div className="rounded-2xl border border-white/10 bg-black/30 p-3.5 space-y-2.5">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2 text-xs text-zinc-300">
+                <KeyRound className="h-4 w-4 text-amber-400" aria-hidden="true" />
+                <span>
+                  {hasServerKey
+                    ? "Đã có GEMINI_API_KEY trên server (sẵn sàng quét AI)"
+                    : browserKey
+                      ? "Đang dùng Gemini API key đã lưu trên trình duyệt"
+                      : "Cần Gemini API Key để quét AI tự động"}
+                </span>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowKeyInput((v) => !v)}
+                className="text-xs font-semibold text-cyan-400 hover:text-cyan-300 cursor-pointer"
+              >
+                {showKeyInput ? "Ẩn" : "Đổi / Nhập key"}
+              </button>
+            </div>
+
+            {showKeyInput && (
+              <div className="flex gap-2">
+                <input
+                  type="password"
+                  value={browserKey}
+                  onChange={(e) => {
+                    setBrowserKey(e.target.value);
+                    saveAiKey(e.target.value);
+                  }}
+                  placeholder="Dán AIza... (hoặc đặt GEMINI_API_KEY trên Vercel)"
+                  className="h-10 flex-1 rounded-xl border border-white/15 bg-zinc-900 px-3 text-sm text-zinc-100 placeholder:text-zinc-500 focus:border-cyan-400 focus:outline-none"
+                />
+              </div>
+            )}
+          </div>
+
+          {initialComic ? (
+            /* Single comic AI scan + manual quick edit */
+            <div className="space-y-3.5">
+              <button
+                type="button"
+                onClick={handleScanSingle}
+                disabled={isScanning}
+                className="flex h-11 w-full items-center justify-center gap-2 rounded-xl bg-violet-600 px-4 text-xs font-bold text-white hover:bg-violet-500 active:scale-[0.99] transition cursor-pointer disabled:opacity-60"
+              >
+                {isScanning ? (
+                  <>
+                    <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+                    <span>Gemini Vision đang phân tích bìa & trang truyện...</span>
+                  </>
+                ) : (
+                  <>
+                    <Wand2 className="h-4 w-4" aria-hidden="true" />
+                    <span>AI Tự Động Nhận Diện Parody, Nhân Vật & Tag</span>
+                  </>
+                )}
+              </button>
+
+              <div className="space-y-2.5 pt-1">
+                <div>
+                  <label className="mb-1 block text-xs font-medium text-violet-300">
+                    Parody / Tác phẩm gốc
+                  </label>
+                  <input
+                    type="text"
+                    value={editParody}
+                    onChange={(e) => setEditParody(e.target.value)}
+                    placeholder="vd: Blue Archive, Genshin Impact, Original..."
+                    className="h-10 w-full rounded-xl border border-white/10 bg-zinc-900 px-3 text-sm text-zinc-100 placeholder:text-zinc-500 focus:border-violet-400 focus:outline-none"
+                  />
+                </div>
+                <div>
+                  <label className="mb-1 block text-xs font-medium text-cyan-300">
+                    Nhân vật (phân tách bằng dấu phẩy)
+                  </label>
+                  <input
+                    type="text"
+                    value={editChars}
+                    onChange={(e) => setEditChars(e.target.value)}
+                    placeholder="vd: Takanashi Hoshino, Sunaookami Shiroko"
+                    className="h-10 w-full rounded-xl border border-white/10 bg-zinc-900 px-3 text-sm text-zinc-100 placeholder:text-zinc-500 focus:border-cyan-400 focus:outline-none"
+                  />
+                </div>
+                <div>
+                  <label className="mb-1 block text-xs font-medium text-zinc-300">
+                    Tags thể loại (phân tách bằng dấu phẩy)
+                  </label>
+                  <input
+                    type="text"
+                    value={editTags}
+                    onChange={(e) => setEditTags(e.target.value)}
+                    placeholder="vd: vanilla, romance, schoolgirl, full color"
+                    className="h-10 w-full rounded-xl border border-white/10 bg-zinc-900 px-3 text-sm text-zinc-100 placeholder:text-zinc-500 focus:border-rose-400 focus:outline-none"
+                  />
+                </div>
+
+                <button
+                  type="button"
+                  onClick={handleSaveManual}
+                  className="flex h-11 w-full items-center justify-center gap-2 rounded-xl border border-white/15 bg-zinc-900 px-4 text-xs font-bold text-white hover:border-white/30 cursor-pointer"
+                >
+                  <Save className="h-4 w-4 text-emerald-400" aria-hidden="true" />
+                  <span>Lưu Tag Thủ Công</span>
+                </button>
+              </div>
+            </div>
+          ) : (
+            /* Batch Library Scan */
+            <div className="space-y-4">
+              <div className="flex items-center justify-between rounded-xl border border-white/10 bg-black/25 px-3.5 py-2.5">
+                <span className="text-xs text-zinc-300">
+                  Quét lại cả những bộ đã có tag ({comics.length} bộ)
+                </span>
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={rescanAll}
+                  onClick={() => setRescanAll((v) => !v)}
+                  className={`relative h-6 w-11 shrink-0 rounded-full transition cursor-pointer ${
+                    rescanAll ? "bg-violet-600" : "bg-zinc-700"
+                  }`}
+                >
+                  <span
+                    className={`block h-5 w-5 translate-y-0.5 rounded-full bg-white transition ${
+                      rescanAll ? "translate-x-5.5" : "translate-x-0.5"
+                    }`}
+                  />
+                </button>
+              </div>
+
+              {isScanning ? (
+                <div className="space-y-2.5 rounded-2xl border border-violet-500/35 bg-violet-950/20 p-4">
+                  <div className="flex items-center justify-between text-xs">
+                    <span className="font-semibold text-violet-200 truncate pr-2">
+                      Đang quét: {scanTitle}
+                    </span>
+                    <span className="font-mono tabular-nums text-violet-300">
+                      {scanIndex}/{scanTotal}
+                    </span>
+                  </div>
+                  <div className="h-2 overflow-hidden rounded-full bg-white/10">
+                    <div
+                      className="h-full bg-violet-500 transition-all duration-200"
+                      style={{
+                        width: `${Math.round(
+                          (scanIndex / Math.max(1, scanTotal)) * 100
+                        )}%`,
+                      }}
+                    />
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      stopRef.current = true;
+                    }}
+                    className="flex h-10 w-full items-center justify-center gap-1.5 rounded-xl border border-rose-500/40 bg-rose-600/20 text-xs font-semibold text-rose-200 hover:bg-rose-600/30 cursor-pointer"
+                  >
+                    <Square className="h-3.5 w-3.5 fill-current" aria-hidden="true" />
+                    <span>Dừng quét</span>
+                  </button>
+                </div>
+              ) : (
+                <button
+                  type="button"
+                  onClick={handleBatchScan}
+                  disabled={!rescanAll && untaggedComics.length === 0}
+                  className="flex h-12 w-full items-center justify-center gap-2 rounded-2xl bg-violet-600 px-4 text-sm font-bold text-white shadow-lg hover:bg-violet-500 active:scale-[0.99] transition cursor-pointer disabled:opacity-50"
+                >
+                  <Wand2 className="h-4.5 w-4.5" aria-hidden="true" />
+                  <span>
+                    {rescanAll
+                      ? `Quét AI toàn bộ (${comics.length} bộ)`
+                      : untaggedComics.length > 0
+                        ? `Quét AI ${untaggedComics.length} bộ chưa có tag`
+                        : "Toàn bộ thư viện đã có tag!"}
+                  </span>
+                </button>
+              )}
+
+              <div className="grid grid-cols-2 gap-2 pt-1">
+                <button
+                  type="button"
+                  onClick={handleExportJson}
+                  className="flex h-10 items-center justify-center gap-1.5 rounded-xl border border-white/10 bg-zinc-900 text-xs font-medium text-zinc-200 hover:border-white/25 cursor-pointer"
+                >
+                  <Download className="h-3.5 w-3.5 text-cyan-400" aria-hidden="true" />
+                  <span>Xuất JSON Tag</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => fileInputRef.current?.click()}
+                  className="flex h-10 items-center justify-center gap-1.5 rounded-xl border border-white/10 bg-zinc-900 text-xs font-medium text-zinc-200 hover:border-white/25 cursor-pointer"
+                >
+                  <Upload className="h-3.5 w-3.5 text-emerald-400" aria-hidden="true" />
+                  <span>Nạp JSON Tag</span>
+                </button>
+                <input
+                  ref={fileInputRef}
+                  type="file"
+                  accept="application/json"
+                  onChange={handleImportFile}
+                  className="hidden"
+                />
+              </div>
+            </div>
+          )}
+
+          {statusMsg && (
+            <div className="flex items-center gap-2 rounded-xl border border-emerald-500/35 bg-emerald-500/10 px-3.5 py-2.5 text-xs text-emerald-200">
+              <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-400" aria-hidden="true" />
+              <span>{statusMsg}</span>
+            </div>
+          )}
+
+          {errorMsg && (
+            <div className="rounded-xl border border-rose-500/35 bg-rose-500/10 px-3.5 py-2.5 text-xs text-rose-200">
+              {errorMsg}
+            </div>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}

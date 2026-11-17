@@ -15,6 +15,15 @@ export interface ComicChapter {
   pageCount?: number;
 }
 
+export interface ComicTagMeta {
+  parody?: string;
+  characters: string[];
+  tags: string[];
+  summary?: string;
+  updatedAt?: number;
+  source?: "drive-meta" | "ai" | "manual";
+}
+
 export interface ComicSeries {
   id: string;
   title: string;
@@ -23,6 +32,11 @@ export interface ComicSeries {
   isOneshot: boolean;
   modifiedTime: string;
   chapters: ComicChapter[];
+  parody?: string;
+  characters?: string[];
+  tags?: string[];
+  summary?: string;
+  sampleImageIds?: string[];
 }
 
 export interface ReadingProgress {

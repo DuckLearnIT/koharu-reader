@@ -14,26 +14,34 @@ import {
   List,
   Play,
   Search,
+  Tag,
+  Tv,
+  User,
+  Wand2,
 } from "lucide-react";
 import type { ComicSeries } from "@/types/comic";
 import {
   DEFAULT_PREFS,
   DEFAULT_UI_THEME,
+  EMPTY_COMIC_META,
   EMPTY_FAVORITES,
   EMPTY_PROGRESS,
   EMPTY_READ_CHAPS,
+  loadAllComicMeta,
   loadAllProgress,
   loadFavorites,
   loadReadChapters,
   loadReaderPrefs,
   loadUiTheme,
   markAllChaptersRead,
+  resolveComicMeta,
   saveReaderPrefs,
   setChapterReadState,
   subscribeStorage,
   toggleFavorite,
 } from "@/lib/reading-storage";
 import { AsciiThemeBackdrop } from "@/components/AsciiThemeBackdrop";
+import { TagManagerModal } from "@/components/TagManagerModal";
 
 interface ComicDetailClientProps {
   comic: ComicSeries;
@@ -43,6 +51,7 @@ export function ComicDetailClient({ comic }: ComicDetailClientProps) {
   const [descending, setDescending] = useState(false);
   const [chapterQuery, setChapterQuery] = useState("");
   const [gridView, setGridView] = useState(comic.chapters.length > 16);
+  const [showTagModal, setShowTagModal] = useState(false);
 
   const allProgress = useSyncExternalStore(
     subscribeStorage,
@@ -58,6 +67,11 @@ export function ComicDetailClient({ comic }: ComicDetailClientProps) {
     subscribeStorage,
     loadFavorites,
     () => EMPTY_FAVORITES
+  );
+  const metaMap = useSyncExternalStore(
+    subscribeStorage,
+    loadAllComicMeta,
+    () => EMPTY_COMIC_META
   );
   const prefs = useSyncExternalStore(
     subscribeStorage,
@@ -214,7 +228,7 @@ export function ComicDetailClient({ comic }: ComicDetailClientProps) {
                 )}
               </div>
 
-              {/* Preferred Reading Mode Quick Switch */}
+              {/* Preferred Reading Mode Quick Switch + AI Tag */}
               <div className="mt-3 flex flex-wrap items-center gap-2">
                 <button
                   type="button"
@@ -246,9 +260,84 @@ export function ComicDetailClient({ comic }: ComicDetailClientProps) {
                 >
                   Bấm sang trang
                 </button>
+                <button
+                  type="button"
+                  onClick={() => setShowTagModal(true)}
+                  className="flex h-9 items-center gap-1.5 rounded-xl border border-violet-500/35 bg-violet-500/15 px-3 text-xs font-semibold text-violet-200 hover:border-violet-400 cursor-pointer"
+                >
+                  <Wand2 className="h-3.5 w-3.5" aria-hidden="true" />
+                  <span>AI Tag</span>
+                </button>
               </div>
             </div>
           </div>
+
+          {/* Doujinshi-style Parody / Character / Tags rows */}
+          {(() => {
+            const cMeta = resolveComicMeta(comic, metaMap);
+            const hasAny = Boolean(
+              cMeta.parody ||
+                cMeta.characters.length > 0 ||
+                cMeta.tags.length > 0 ||
+                cMeta.summary
+            );
+            if (!hasAny) return null;
+            return (
+              <div className="relative mt-4 space-y-2 border-t border-white/10 pt-3.5 text-xs">
+                {cMeta.summary && (
+                  <p className="text-zinc-300 leading-relaxed">{cMeta.summary}</p>
+                )}
+                {cMeta.parody && (
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <span className="inline-flex items-center gap-1 text-[11px] font-medium text-zinc-400 mr-1">
+                      <Tv className="h-3.5 w-3.5 text-violet-400" aria-hidden="true" />
+                      Parody:
+                    </span>
+                    <Link
+                      href={`/?tag=${encodeURIComponent(`parody:${cMeta.parody}`)}`}
+                      className="rounded-lg border border-violet-500/35 bg-violet-500/15 px-2.5 py-0.5 text-[11px] font-semibold text-violet-200 hover:border-violet-400 transition"
+                    >
+                      {cMeta.parody}
+                    </Link>
+                  </div>
+                )}
+                {cMeta.characters.length > 0 && (
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <span className="inline-flex items-center gap-1 text-[11px] font-medium text-zinc-400 mr-1">
+                      <User className="h-3.5 w-3.5 text-cyan-400" aria-hidden="true" />
+                      Nhân vật:
+                    </span>
+                    {cMeta.characters.map((chName) => (
+                      <Link
+                        key={chName}
+                        href={`/?tag=${encodeURIComponent(`char:${chName}`)}`}
+                        className="rounded-lg border border-cyan-500/35 bg-cyan-500/12 px-2.5 py-0.5 text-[11px] font-semibold text-cyan-200 hover:border-cyan-400 transition"
+                      >
+                        {chName}
+                      </Link>
+                    ))}
+                  </div>
+                )}
+                {cMeta.tags.length > 0 && (
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <span className="inline-flex items-center gap-1 text-[11px] font-medium text-zinc-400 mr-1">
+                      <Tag className="h-3.5 w-3.5 text-rose-400" aria-hidden="true" />
+                      Tags:
+                    </span>
+                    {cMeta.tags.map((t) => (
+                      <Link
+                        key={t}
+                        href={`/?tag=${encodeURIComponent(`tag:${t}`)}`}
+                        className="rounded-lg border border-white/10 bg-white/5 px-2 py-0.5 text-[11px] font-medium text-zinc-300 hover:border-white/25 transition"
+                      >
+                        {t}
+                      </Link>
+                    ))}
+                  </div>
+                )}
+              </div>
+            );
+          })()}
 
           {primaryChapterId && (
             <div className="relative mt-4">
@@ -432,6 +521,15 @@ export function ComicDetailClient({ comic }: ComicDetailClientProps) {
           )}
         </section>
       </main>
+
+      {showTagModal && (
+        <TagManagerModal
+          comics={[comic]}
+          metaMap={metaMap}
+          initialComic={comic}
+          onClose={() => setShowTagModal(false)}
+        />
+      )}
     </div>
   );
 }

@@ -1,10 +1,12 @@
-import type { ReadingProgress } from "@/types/comic";
+import type { ComicSeries, ComicTagMeta, ReadingProgress } from "@/types/comic";
 
 const PROGRESS_KEY = "koharu_reader_progress_v1";
 const PREFS_KEY = "koharu_reader_prefs_v1";
 const READ_CHAPS_KEY = "koharu_reader_read_chapters_v1";
 const FAVORITES_KEY = "koharu_reader_favorites_v1";
 const UI_THEME_KEY = "koharu_reader_ui_theme_v1";
+const COMIC_META_KEY = "koharu_reader_meta_v1";
+const AI_KEY_STORAGE = "koharu_reader_ai_key_v1";
 const STORAGE_EVENT = "koharu-reader-storage-change";
 
 export type ReadingMode = "vertical" | "paged-ltr" | "paged-rtl";
@@ -36,6 +38,7 @@ export const DEFAULT_PREFS: ReaderPrefs = {
 export const EMPTY_PROGRESS: Record<string, ReadingProgress> = {};
 export const EMPTY_READ_CHAPS: Record<string, string[]> = {};
 export const EMPTY_FAVORITES: Record<string, boolean> = {};
+export const EMPTY_COMIC_META: Record<string, ComicTagMeta> = {};
 export const DEFAULT_UI_THEME: UiTheme = "obsidian";
 
 let cachedProgressRaw: string | null = null;
@@ -49,6 +52,9 @@ let cachedPrefsVal: ReaderPrefs = DEFAULT_PREFS;
 
 let cachedFavRaw: string | null = null;
 let cachedFavVal: Record<string, boolean> = EMPTY_FAVORITES;
+
+let cachedMetaRaw: string | null = null;
+let cachedMetaVal: Record<string, ComicTagMeta> = EMPTY_COMIC_META;
 
 let cachedThemeVal: UiTheme = DEFAULT_UI_THEME;
 
@@ -264,6 +270,100 @@ export function saveReaderPrefs(prefs: ReaderPrefs): void {
     cachedPrefsVal = prefs;
     localStorage.setItem(PREFS_KEY, nextRaw);
     notifyStorageChange();
+  } catch {
+    // Ignore storage errors
+  }
+}
+
+export function loadAllComicMeta(): Record<string, ComicTagMeta> {
+  if (typeof window === "undefined") return EMPTY_COMIC_META;
+  try {
+    const raw = localStorage.getItem(COMIC_META_KEY);
+    if (raw === cachedMetaRaw) return cachedMetaVal;
+    cachedMetaRaw = raw;
+    cachedMetaVal = raw
+      ? (JSON.parse(raw) as Record<string, ComicTagMeta>)
+      : EMPTY_COMIC_META;
+    return cachedMetaVal;
+  } catch {
+    return EMPTY_COMIC_META;
+  }
+}
+
+export function saveComicMeta(comicId: string, meta: ComicTagMeta): void {
+  if (typeof window === "undefined") return;
+  try {
+    const all = { ...loadAllComicMeta(), [comicId]: meta };
+    const nextRaw = JSON.stringify(all);
+    cachedMetaRaw = nextRaw;
+    cachedMetaVal = all;
+    localStorage.setItem(COMIC_META_KEY, nextRaw);
+    notifyStorageChange();
+  } catch {
+    // Ignore storage errors
+  }
+}
+
+export function saveBulkComicMeta(entries: Record<string, ComicTagMeta>): void {
+  if (typeof window === "undefined") return;
+  try {
+    const all = { ...loadAllComicMeta(), ...entries };
+    const nextRaw = JSON.stringify(all);
+    cachedMetaRaw = nextRaw;
+    cachedMetaVal = all;
+    localStorage.setItem(COMIC_META_KEY, nextRaw);
+    notifyStorageChange();
+  } catch {
+    // Ignore storage errors
+  }
+}
+
+export function resolveComicMeta(
+  comic: ComicSeries,
+  localMap: Record<string, ComicTagMeta>
+): ComicTagMeta {
+  const local = localMap[comic.id];
+  if (local) {
+    return {
+      parody: local.parody || comic.parody,
+      characters:
+        local.characters && local.characters.length > 0
+          ? local.characters
+          : comic.characters ?? [],
+      tags:
+        local.tags && local.tags.length > 0 ? local.tags : comic.tags ?? [],
+      summary: local.summary || comic.summary,
+      updatedAt: local.updatedAt,
+      source: local.source ?? "ai",
+    };
+  }
+  return {
+    parody: comic.parody,
+    characters: comic.characters ?? [],
+    tags: comic.tags ?? [],
+    summary: comic.summary,
+    source: comic.parody || comic.characters?.length ? "drive-meta" : undefined,
+  };
+}
+
+export function loadAiKey(): string {
+  if (typeof window === "undefined") return "";
+  try {
+    return localStorage.getItem(AI_KEY_STORAGE) ?? "";
+  } catch {
+    return "";
+  }
+}
+
+export function saveAiKey(key: string): void {
+  if (typeof window === "undefined") return;
+  try {
+    const clean = key.trim();
+    if (clean) {
+      localStorage.setItem(AI_KEY_STORAGE, clean);
+    } else {
+      localStorage.removeItem(AI_KEY_STORAGE);
+    }
   } catch {
     // Ignore storage errors
   }
