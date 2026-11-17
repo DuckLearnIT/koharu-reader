@@ -10,21 +10,31 @@ import {
   Clock,
   FolderSync,
   Heart,
+  Palette,
+  Play,
   RefreshCw,
   Search,
+  Shuffle,
   Sparkles,
   X,
 } from "lucide-react";
 import type { ComicSeries, DriveDiagnostic } from "@/types/comic";
 import {
+  DEFAULT_UI_THEME,
   EMPTY_FAVORITES,
   EMPTY_PROGRESS,
+  EMPTY_READ_CHAPS,
   loadAllProgress,
   loadFavorites,
+  loadReadChapters,
+  loadUiTheme,
   removeReadingProgress,
+  saveUiTheme,
   subscribeStorage,
   toggleFavorite,
+  type UiTheme,
 } from "@/lib/reading-storage";
+import { AsciiThemeBackdrop } from "@/components/AsciiThemeBackdrop";
 
 interface LibraryViewProps {
   comics: ComicSeries[];
@@ -32,8 +42,15 @@ interface LibraryViewProps {
   diagnostic?: DriveDiagnostic;
 }
 
-type FilterMode = "all" | "favorites" | "reading" | "oneshot" | "series";
+type FilterMode = "all" | "unread" | "favorites" | "reading" | "oneshot" | "series";
 type SortMode = "name" | "updated" | "lastRead";
+
+const THEME_ORDER: UiTheme[] = ["obsidian", "lagoon-ascii", "sakura-ascii"];
+const THEME_LABELS: Record<UiTheme, string> = {
+  obsidian: "Obsidian",
+  "lagoon-ascii": "Lagoon ASCII",
+  "sakura-ascii": "Sakura ASCII",
+};
 
 export function LibraryView({ comics, isDemo, diagnostic }: LibraryViewProps) {
   const router = useRouter();
@@ -52,10 +69,20 @@ export function LibraryView({ comics, isDemo, diagnostic }: LibraryViewProps) {
     loadAllProgress,
     () => EMPTY_PROGRESS
   );
+  const readChaptersMap = useSyncExternalStore(
+    subscribeStorage,
+    loadReadChapters,
+    () => EMPTY_READ_CHAPS
+  );
   const favoritesMap = useSyncExternalStore(
     subscribeStorage,
     loadFavorites,
     () => EMPTY_FAVORITES
+  );
+  const uiTheme = useSyncExternalStore(
+    subscribeStorage,
+    loadUiTheme,
+    () => DEFAULT_UI_THEME
   );
 
   const continueList = useMemo(() => {
@@ -67,6 +94,9 @@ export function LibraryView({ comics, isDemo, diagnostic }: LibraryViewProps) {
   const filteredComics = useMemo(() => {
     const q = query.trim().toLowerCase();
     const list = comics.filter((c) => {
+      const readSetLen = readChaptersMap[c.id]?.length ?? 0;
+      const isStarted = Boolean(progressMap[c.id]) || readSetLen > 0;
+      if (filter === "unread" && isStarted) return false;
       if (filter === "favorites" && !favoritesMap[c.id]) return false;
       if (filter === "reading" && !progressMap[c.id]) return false;
       if (filter === "oneshot" && !c.isOneshot) return false;
@@ -87,7 +117,32 @@ export function LibraryView({ comics, isDemo, diagnostic }: LibraryViewProps) {
       });
     }
     return list;
-  }, [comics, favoritesMap, filter, progressMap, query, sortMode]);
+  }, [comics, favoritesMap, filter, progressMap, query, readChaptersMap, sortMode]);
+
+  function cycleTheme() {
+    const idx = THEME_ORDER.indexOf(uiTheme);
+    const next = THEME_ORDER[(idx + 1) % THEME_ORDER.length];
+    saveUiTheme(next);
+  }
+
+  function handleRandomPick() {
+    const pool = filteredComics.length > 0 ? filteredComics : comics;
+    if (pool.length === 0) return;
+    const unreadPool = pool.filter(
+      (c) => !progressMap[c.id] && (readChaptersMap[c.id]?.length ?? 0) === 0
+    );
+    const candidates = unreadPool.length > 0 ? unreadPool : pool;
+    const picked = candidates[Math.floor(Math.random() * candidates.length)];
+    const saved = progressMap[picked.id];
+    const targetChapId = saved?.chapterId ?? picked.chapters[0]?.id;
+    if (targetChapId) {
+      router.push(
+        `/read/${encodeURIComponent(picked.id)}/${encodeURIComponent(targetChapId)}`
+      );
+    } else {
+      router.push(`/comic/${encodeURIComponent(picked.id)}`);
+    }
+  }
 
   async function handleSync() {
     if (isSyncing) return;
@@ -118,45 +173,94 @@ export function LibraryView({ comics, isDemo, diagnostic }: LibraryViewProps) {
     }
   }
 
+  const featured = continueList[0] ?? null;
+  const secondaryRecent = continueList.slice(1);
+  const accentBtn =
+    uiTheme === "lagoon-ascii"
+      ? "bg-cyan-500 text-slate-950 shadow-cyan-950/60 hover:bg-cyan-400"
+      : "bg-rose-600 text-white shadow-rose-950/60 hover:bg-rose-500";
+  const accentText =
+    uiTheme === "lagoon-ascii" ? "text-cyan-400" : "text-rose-400";
+  const accentBar =
+    uiTheme === "lagoon-ascii" ? "bg-cyan-400" : "bg-rose-500";
+  const glassCard =
+    uiTheme === "obsidian"
+      ? "bg-[#111118]/85 border-white/10"
+      : "bg-[#0a1118]/78 border-white/15 backdrop-blur-xl";
+
   return (
-    <div className="min-h-screen bg-[#09090b] text-zinc-100 pb-10">
-      {/* Sticky iOS-friendly glass header */}
-      <header className="sticky top-0 z-30 safe-top border-b border-zinc-800/80 bg-[#09090b]/85 backdrop-blur-xl">
-        <div className="mx-auto flex max-w-5xl items-center justify-between px-4 pb-3 pt-1">
-          <div className="flex items-center gap-2.5">
-            <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-rose-600/20 border border-rose-500/40 text-rose-400">
+    <div className="relative min-h-dvh text-zinc-100 pb-12 safe-bottom">
+      <AsciiThemeBackdrop theme={uiTheme} />
+
+      {/* Sticky frosted glass header */}
+      <header className="sticky top-0 z-30 safe-top border-b border-white/10 bg-[#090b10]/78 backdrop-blur-xl">
+        <div className="mx-auto flex max-w-5xl items-center justify-between gap-2 px-4 pb-3 pt-1">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <div
+              className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border ${
+                uiTheme === "lagoon-ascii"
+                  ? "bg-cyan-500/15 border-cyan-400/40 text-cyan-300"
+                  : "bg-rose-600/20 border-rose-500/40 text-rose-400"
+              }`}
+            >
               <BookOpen className="h-5 w-5" aria-hidden="true" />
             </div>
-            <div>
-              <h1 className="text-base font-bold tracking-tight text-white leading-tight">
+            <div className="min-w-0">
+              <h1 className="truncate text-base font-bold tracking-tight text-white leading-tight">
                 Koharu Reader
               </h1>
-              <p className="text-xs text-zinc-400">
-                {comics.length} tác phẩm {isDemo ? "• Chế độ Demo" : "• Google Drive"}
+              <p className="text-xs text-zinc-400 font-mono">
+                {comics.length} bộ • {isDemo ? "Demo" : "Google Drive"}
               </p>
             </div>
           </div>
 
-          <button
-            type="button"
-            onClick={handleSync}
-            disabled={isSyncing}
-            aria-label="Đồng bộ thư mục Google Drive"
-            className="flex h-11 min-w-[44px] items-center justify-center gap-2 rounded-xl border border-zinc-800 bg-zinc-900 px-3 text-sm font-medium text-zinc-200 active:scale-95 transition cursor-pointer disabled:opacity-60"
-          >
-            <RefreshCw
-              className={`h-4 w-4 text-rose-400 ${isSyncing ? "animate-spin" : ""}`}
-              aria-hidden="true"
-            />
-            <span className="hidden sm:inline">Đồng bộ</span>
-          </button>
+          <div className="flex items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={cycleTheme}
+              aria-label={`Đổi giao diện (hiện tại: ${THEME_LABELS[uiTheme]})`}
+              title={`Theme: ${THEME_LABELS[uiTheme]} (bấm để đổi)`}
+              className="flex h-11 items-center gap-1.5 rounded-xl border border-white/10 bg-zinc-900/80 px-3 text-xs font-medium text-zinc-200 hover:border-white/20 active:scale-95 transition cursor-pointer"
+            >
+              <Palette className={`h-4 w-4 ${accentText}`} aria-hidden="true" />
+              <span className="hidden sm:inline">{THEME_LABELS[uiTheme]}</span>
+            </button>
+
+            {comics.length > 1 && (
+              <button
+                type="button"
+                onClick={handleRandomPick}
+                aria-label="Đọc ngẫu nhiên một truyện"
+                title="Đọc ngẫu nhiên"
+                className="flex h-11 min-w-[44px] items-center justify-center gap-1.5 rounded-xl border border-white/10 bg-zinc-900/80 px-3 text-xs font-medium text-zinc-200 hover:border-white/20 active:scale-95 transition cursor-pointer"
+              >
+                <Shuffle className={`h-4 w-4 ${accentText}`} aria-hidden="true" />
+                <span className="hidden md:inline">Ngẫu nhiên</span>
+              </button>
+            )}
+
+            <button
+              type="button"
+              onClick={handleSync}
+              disabled={isSyncing}
+              aria-label="Đồng bộ thư mục Google Drive"
+              className="flex h-11 min-w-[44px] items-center justify-center gap-2 rounded-xl border border-white/10 bg-zinc-900/80 px-3 text-xs font-medium text-zinc-200 hover:border-white/20 active:scale-95 transition cursor-pointer disabled:opacity-60"
+            >
+              <RefreshCw
+                className={`h-4 w-4 ${accentText} ${isSyncing ? "animate-spin" : ""}`}
+                aria-hidden="true"
+              />
+              <span className="hidden sm:inline">Đồng bộ</span>
+            </button>
+          </div>
         </div>
 
-        {/* Search & quick filter */}
+        {/* Search & filter pills */}
         <div className="mx-auto max-w-5xl px-4 pb-3 space-y-2.5">
           <div className="relative">
             <Search
-              className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-zinc-500"
+              className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-zinc-400"
               aria-hidden="true"
             />
             <input
@@ -165,14 +269,14 @@ export function LibraryView({ comics, isDemo, diagnostic }: LibraryViewProps) {
               onChange={(e) => setQuery(e.target.value)}
               placeholder="Tìm tên truyện..."
               aria-label="Tìm tên truyện"
-              className="h-11 w-full rounded-xl border border-zinc-800 bg-zinc-900/90 pl-10 pr-10 text-base text-zinc-100 placeholder:text-zinc-500 focus:border-rose-500 focus:outline-none"
+              className="h-11 w-full rounded-xl border border-white/10 bg-zinc-900/75 pl-10 pr-11 text-base text-zinc-100 placeholder:text-zinc-500 focus:border-rose-500 focus:outline-none backdrop-blur-md"
             />
             {query && (
               <button
                 type="button"
                 onClick={() => setQuery("")}
                 aria-label="Xóa từ khóa tìm kiếm"
-                className="absolute right-1.5 top-1/2 -translate-y-1/2 flex h-9 w-9 items-center justify-center rounded-lg text-zinc-400 hover:text-white cursor-pointer"
+                className="absolute right-1 top-1/2 -translate-y-1/2 flex h-9 w-9 items-center justify-center rounded-lg text-zinc-400 hover:text-white cursor-pointer"
               >
                 <X className="h-4 w-4" aria-hidden="true" />
               </button>
@@ -183,8 +287,9 @@ export function LibraryView({ comics, isDemo, diagnostic }: LibraryViewProps) {
             {(
               [
                 { id: "all", label: "Tất cả" },
-                { id: "favorites", label: "Yêu thích" },
+                { id: "unread", label: "Chưa đọc" },
                 { id: "reading", label: "Đang đọc" },
+                { id: "favorites", label: "Yêu thích" },
                 { id: "oneshot", label: "Oneshot" },
                 { id: "series", label: "Nhiều chap" },
               ] as const
@@ -197,8 +302,8 @@ export function LibraryView({ comics, isDemo, diagnostic }: LibraryViewProps) {
                   onClick={() => setFilter(tab.id)}
                   className={`h-9 shrink-0 rounded-full px-3.5 text-xs font-semibold transition cursor-pointer ${
                     active
-                      ? "bg-rose-600 text-white shadow-sm shadow-rose-950/60"
-                      : "bg-zinc-900 text-zinc-400 border border-zinc-800 hover:text-zinc-200"
+                      ? `${accentBtn} shadow-sm`
+                      : "bg-zinc-900/80 text-zinc-300 border border-white/10 hover:text-white hover:border-white/20"
                   }`}
                 >
                   {tab.label}
@@ -217,9 +322,9 @@ export function LibraryView({ comics, isDemo, diagnostic }: LibraryViewProps) {
                 )
               }
               title="Đổi thứ tự sắp xếp"
-              className="ml-auto flex h-9 shrink-0 items-center gap-1.5 rounded-full border border-zinc-800 bg-zinc-900 px-3 text-xs font-medium text-zinc-300 hover:text-white cursor-pointer"
+              className="ml-auto flex h-9 shrink-0 items-center gap-1.5 rounded-full border border-white/10 bg-zinc-900/80 px-3 text-xs font-medium text-zinc-200 hover:border-white/20 cursor-pointer"
             >
-              <ArrowUpDown className="h-3.5 w-3.5 text-rose-400" aria-hidden="true" />
+              <ArrowUpDown className={`h-3.5 w-3.5 ${accentText}`} aria-hidden="true" />
               <span>
                 {sortMode === "name"
                   ? "Tên A-Z"
@@ -237,24 +342,24 @@ export function LibraryView({ comics, isDemo, diagnostic }: LibraryViewProps) {
         </div>
       </header>
 
-      <main className="mx-auto max-w-5xl px-4 pt-4 space-y-6">
+      <main className="relative z-10 mx-auto max-w-5xl px-4 pt-5 space-y-6">
         {/* Demo Drive Setup Callout */}
         {showGuide && (
-          <section className="rounded-2xl border border-rose-500/30 bg-rose-950/20 p-4">
+          <section className={`rounded-2xl border p-4 backdrop-blur-xl ${glassCard}`}>
             <div className="flex items-start justify-between gap-3">
               <div className="flex items-start gap-2.5">
-                <FolderSync className="mt-0.5 h-5 w-5 shrink-0 text-rose-400" aria-hidden="true" />
+                <FolderSync className={`mt-0.5 h-5 w-5 shrink-0 ${accentText}`} aria-hidden="true" />
                 <div className="space-y-1 text-sm">
-                  <p className="font-semibold text-rose-200">
+                  <p className="font-semibold text-white">
                     Đang chạy dữ liệu Demo (chưa gắn Google Drive)
                   </p>
                   <p className="text-xs leading-relaxed text-zinc-300">
                     Để tự động đọc truyện từ Google Drive cá nhân, hãy thêm{" "}
-                    <code className="rounded bg-zinc-900 px-1.5 py-0.5 text-rose-300">
+                    <code className="rounded bg-black/40 px-1.5 py-0.5 text-rose-300 font-mono">
                       GOOGLE_DRIVE_ROOT_FOLDER_ID
                     </code>{" "}
-                    và Service Account / OAuth2 vào Vercel Environment Variables (chi tiết trong{" "}
-                    <code className="rounded bg-zinc-900 px-1.5 py-0.5 text-zinc-200">
+                    vào Vercel Environment Variables (xem{" "}
+                    <code className="rounded bg-black/40 px-1.5 py-0.5 text-zinc-200 font-mono">
                       README.md
                     </code>
                     ).
@@ -265,7 +370,7 @@ export function LibraryView({ comics, isDemo, diagnostic }: LibraryViewProps) {
                 type="button"
                 onClick={() => setShowGuide(false)}
                 aria-label="Ẩn thông báo hướng dẫn"
-                className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-zinc-400 hover:text-white cursor-pointer"
+                className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-zinc-400 hover:text-white cursor-pointer"
               >
                 <X className="h-4 w-4" aria-hidden="true" />
               </button>
@@ -273,96 +378,193 @@ export function LibraryView({ comics, isDemo, diagnostic }: LibraryViewProps) {
           </section>
         )}
 
-        {/* Continue Reading horizontal strip */}
-        {continueList.length > 0 && !query && (
-          <section className="space-y-2.5">
+        {/* Featured Continue Reading Spotlight Hero */}
+        {featured && !query && (
+          <section className="space-y-3">
             <div className="flex items-center gap-2 text-sm font-semibold text-zinc-200">
-              <Clock className="h-4 w-4 text-rose-400" aria-hidden="true" />
-              <h2>Đọc tiếp</h2>
+              <Clock className={`h-4 w-4 ${accentText}`} aria-hidden="true" />
+              <h2>Đang đọc gần nhất</h2>
             </div>
-            <div className="flex gap-3 overflow-x-auto pb-1 no-scrollbar">
-              {continueList.map((item) => {
-                const pct = Math.min(
-                  100,
-                  Math.max(
-                    4,
-                    Math.round(((item.pageIndex + 1) / Math.max(1, item.totalPages)) * 100)
+
+            {(() => {
+              const pct = Math.min(
+                100,
+                Math.max(
+                  4,
+                  Math.round(
+                    ((featured.pageIndex + 1) / Math.max(1, featured.totalPages)) * 100
                   )
-                );
-                return (
-                  <div
-                    key={item.comicId}
-                    className="relative flex w-68 shrink-0 items-center rounded-xl border border-zinc-800/90 bg-zinc-900/75 overflow-hidden"
-                  >
+                )
+              );
+              return (
+                <div
+                  className={`relative overflow-hidden rounded-3xl border shadow-2xl ${glassCard}`}
+                >
+                  {/* Ambient blurred backdrop from the comic cover */}
+                  {featured.coverUrl && (
+                    <div aria-hidden="true" className="pointer-events-none absolute inset-0 overflow-hidden">
+                      <img
+                        src={featured.coverUrl}
+                        alt=""
+                        className="h-full w-full scale-125 object-cover opacity-30 blur-2xl"
+                      />
+                      <div className="absolute inset-0 bg-gradient-to-r from-[#090b10]/92 via-[#090b10]/80 to-[#090b10]/60" />
+                    </div>
+                  )}
+
+                  <div className="relative flex flex-col sm:flex-row sm:items-center gap-4 p-4 sm:p-5">
                     <Link
-                      href={`/read/${encodeURIComponent(item.comicId)}/${encodeURIComponent(
-                        item.chapterId
+                      href={`/read/${encodeURIComponent(featured.comicId)}/${encodeURIComponent(
+                        featured.chapterId
                       )}`}
-                      className="flex min-w-0 flex-1 items-center gap-3 p-2.5 pr-8 active:scale-[0.98] transition"
+                      className="flex min-w-0 flex-1 items-center gap-4 group"
                     >
-                      <div className="h-16 w-12 shrink-0 overflow-hidden rounded-lg bg-zinc-800">
-                        {item.coverUrl ? (
+                      <div className="aspect-[3/4] w-20 sm:w-24 shrink-0 overflow-hidden rounded-2xl border border-white/15 bg-zinc-900 shadow-lg">
+                        {featured.coverUrl ? (
                           <img
-                            src={item.coverUrl}
-                            alt={item.comicTitle}
-                            className="h-full w-full object-cover"
-                            loading="lazy"
+                            src={featured.coverUrl}
+                            alt={featured.comicTitle}
+                            className="h-full w-full object-cover transition duration-300 group-hover:scale-105"
                           />
                         ) : (
                           <div className="flex h-full w-full items-center justify-center text-zinc-600">
-                            <BookOpen className="h-4 w-4" aria-hidden="true" />
+                            <BookOpen className="h-6 w-6" aria-hidden="true" />
                           </div>
                         )}
                       </div>
-                      <div className="min-w-0 flex-1">
-                        <p className="truncate text-sm font-semibold text-zinc-100">
-                          {item.comicTitle}
+
+                      <div className="min-w-0 flex-1 space-y-1.5">
+                        <span
+                          className={`inline-flex items-center rounded-full border px-2.5 py-0.5 text-[11px] font-semibold ${
+                            uiTheme === "lagoon-ascii"
+                              ? "border-cyan-400/35 bg-cyan-500/15 text-cyan-200"
+                              : "border-rose-500/35 bg-rose-500/15 text-rose-200"
+                          }`}
+                        >
+                          Tiếp tục • {pct}%
+                        </span>
+                        <h3 className="truncate text-base sm:text-lg font-bold text-white">
+                          {featured.comicTitle}
+                        </h3>
+                        <p className="truncate text-xs text-zinc-300">
+                          {featured.chapterName} •{" "}
+                          <span className="font-mono tabular-nums text-zinc-200">
+                            Trang {featured.pageIndex + 1}/{featured.totalPages}
+                          </span>
                         </p>
-                        <p className="truncate text-xs text-rose-400 mt-0.5">
-                          {item.chapterName}
-                        </p>
-                        <p className="text-[11px] text-zinc-400 mt-0.5">
-                          Trang {item.pageIndex + 1} / {item.totalPages} ({pct}%)
-                        </p>
+                        <div className="h-1.5 w-full max-w-xs overflow-hidden rounded-full bg-white/15">
+                          <div
+                            className={`h-full rounded-full ${accentBar}`}
+                            style={{ width: `${pct}%` }}
+                          />
+                        </div>
                       </div>
                     </Link>
 
-                    <button
-                      type="button"
-                      onClick={() => removeReadingProgress(item.comicId)}
-                      aria-label={`Xóa ${item.comicTitle} khỏi Đọc tiếp`}
-                      className="absolute right-1.5 top-1.5 flex h-6 w-6 items-center justify-center rounded-md text-zinc-500 hover:bg-zinc-800 hover:text-zinc-200 cursor-pointer"
-                    >
-                      <X className="h-3.5 w-3.5" aria-hidden="true" />
-                    </button>
-
-                    <div className="pointer-events-none absolute inset-x-0 bottom-0 h-0.5 bg-zinc-800">
-                      <div
-                        className="h-full bg-rose-500"
-                        style={{ width: `${pct}%` }}
-                      />
+                    <div className="flex items-center gap-2 sm:shrink-0">
+                      <Link
+                        href={`/read/${encodeURIComponent(featured.comicId)}/${encodeURIComponent(
+                          featured.chapterId
+                        )}`}
+                        className={`flex h-11 flex-1 sm:flex-none items-center justify-center gap-2 rounded-2xl px-5 text-sm font-bold shadow-lg active:scale-95 transition ${accentBtn}`}
+                      >
+                        <Play className="h-4 w-4 fill-current" aria-hidden="true" />
+                        <span>Đọc tiếp</span>
+                      </Link>
+                      <button
+                        type="button"
+                        onClick={() => removeReadingProgress(featured.comicId)}
+                        aria-label={`Xóa ${featured.comicTitle} khỏi Đọc tiếp`}
+                        className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl border border-white/10 bg-black/35 text-zinc-400 hover:text-white cursor-pointer"
+                      >
+                        <X className="h-4 w-4" aria-hidden="true" />
+                      </button>
                     </div>
                   </div>
-                );
-              })}
-            </div>
+                </div>
+              );
+            })()}
+
+            {secondaryRecent.length > 0 && (
+              <div className="flex gap-2.5 overflow-x-auto pb-1 no-scrollbar">
+                {secondaryRecent.map((item) => {
+                  const pct = Math.min(
+                    100,
+                    Math.max(
+                      4,
+                      Math.round(((item.pageIndex + 1) / Math.max(1, item.totalPages)) * 100)
+                    )
+                  );
+                  return (
+                    <div
+                      key={item.comicId}
+                      className={`relative flex w-64 shrink-0 items-center rounded-2xl border overflow-hidden backdrop-blur-md ${glassCard}`}
+                    >
+                      <Link
+                        href={`/read/${encodeURIComponent(item.comicId)}/${encodeURIComponent(
+                          item.chapterId
+                        )}`}
+                        className="flex min-w-0 flex-1 items-center gap-3 p-2.5 pr-9 active:scale-[0.98] transition"
+                      >
+                        <div className="h-14 w-10.5 shrink-0 overflow-hidden rounded-lg bg-zinc-900">
+                          {item.coverUrl ? (
+                            <img
+                              src={item.coverUrl}
+                              alt={item.comicTitle}
+                              className="h-full w-full object-cover"
+                              loading="lazy"
+                            />
+                          ) : (
+                            <div className="flex h-full w-full items-center justify-center text-zinc-600">
+                              <BookOpen className="h-4 w-4" aria-hidden="true" />
+                            </div>
+                          )}
+                        </div>
+                        <div className="min-w-0 flex-1">
+                          <p className="truncate text-xs font-semibold text-zinc-100">
+                            {item.comicTitle}
+                          </p>
+                          <p className={`truncate text-[11px] mt-0.5 ${accentText}`}>
+                            {item.chapterName}
+                          </p>
+                          <p className="text-[11px] font-mono tabular-nums text-zinc-400 mt-0.5">
+                            {item.pageIndex + 1}/{item.totalPages} ({pct}%)
+                          </p>
+                        </div>
+                      </Link>
+                      <button
+                        type="button"
+                        onClick={() => removeReadingProgress(item.comicId)}
+                        aria-label={`Xóa ${item.comicTitle} khỏi Đọc tiếp`}
+                        className="absolute right-1.5 top-1.5 flex h-7 w-7 items-center justify-center rounded-lg text-zinc-500 hover:bg-white/10 hover:text-zinc-200 cursor-pointer"
+                      >
+                        <X className="h-3.5 w-3.5" aria-hidden="true" />
+                      </button>
+                      <div className="pointer-events-none absolute inset-x-0 bottom-0 h-0.5 bg-white/10">
+                        <div className={`h-full ${accentBar}`} style={{ width: `${pct}%` }} />
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
           </section>
         )}
 
-        {/* Comics Grid (2 columns on iPhone 11) */}
+        {/* Comics Grid */}
         <section className="space-y-3">
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-2 text-sm font-semibold text-zinc-200">
-              <Sparkles className="h-4 w-4 text-rose-400" aria-hidden="true" />
+              <Sparkles className={`h-4 w-4 ${accentText}`} aria-hidden="true" />
               <h2>Thư viện của bạn</h2>
             </div>
-            <span className="text-xs text-zinc-500">{filteredComics.length} bộ</span>
+            <span className="text-xs font-mono text-zinc-400">{filteredComics.length} bộ</span>
           </div>
 
           {filteredComics.length === 0 ? (
-            <div className="rounded-2xl border border-zinc-800 bg-zinc-900/50 p-6 sm:p-8 space-y-4">
+            <div className={`rounded-2xl border p-6 sm:p-8 space-y-4 backdrop-blur-xl ${glassCard}`}>
               <div className="text-center space-y-1">
-                <p className="text-sm font-semibold text-zinc-200">
+                <p className="text-sm font-semibold text-zinc-100">
                   {comics.length === 0 && !isDemo
                     ? "Chưa đọc được truyện nào từ Google Drive"
                     : "Không tìm thấy truyện phù hợp"}
@@ -370,12 +572,12 @@ export function LibraryView({ comics, isDemo, diagnostic }: LibraryViewProps) {
                 <p className="text-xs text-zinc-400">
                   {comics.length === 0 && !isDemo
                     ? "Kiểm tra thông tin chẩn đoán kết nối Drive bên dưới rồi bấm Đồng bộ lại."
-                    : "Thử đổi từ khóa hoặc bộ lọc."}
+                    : "Thử đổi từ khóa hoặc bộ lọc khác."}
                 </p>
               </div>
 
               {!isDemo && comics.length === 0 && activeDiag && (
-                <div className="mx-auto max-w-xl rounded-xl border border-zinc-800 bg-zinc-950/90 p-4 text-xs space-y-2 text-zinc-300">
+                <div className="mx-auto max-w-xl rounded-xl border border-white/10 bg-black/50 p-4 text-xs space-y-2 text-zinc-300">
                   <div className="flex items-center gap-2 font-semibold text-amber-300">
                     <AlertTriangle className="h-4 w-4 shrink-0" aria-hidden="true" />
                     <span>Chẩn đoán Google Drive</span>
@@ -426,16 +628,11 @@ export function LibraryView({ comics, isDemo, diagnostic }: LibraryViewProps) {
                       </>
                     )}
                   </div>
-                  <p className="text-[11px] text-zinc-400 pt-1 leading-relaxed">
-                    Mẹo: Hãy chắc chắn bạn đã <strong>Share</strong> thư mục gốc (quyền{" "}
-                    <strong>Viewer</strong>) cho email Service Account ở trên, và bên trong thư mục
-                    gốc có ít nhất 1 thư mục truyện hoặc ảnh (<code>.webp/.jpg/.png</code>).
-                  </p>
                 </div>
               )}
             </div>
           ) : (
-            <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5">
+            <div className="grid grid-cols-2 gap-3.5 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5">
               {filteredComics.map((comic) => {
                 const progress = progressMap[comic.id];
                 const isFav = Boolean(favoritesMap[comic.id]);
@@ -455,7 +652,7 @@ export function LibraryView({ comics, isDemo, diagnostic }: LibraryViewProps) {
                   <Link
                     key={comic.id}
                     href={`/comic/${encodeURIComponent(comic.id)}`}
-                    className="group flex flex-col overflow-hidden rounded-2xl border border-zinc-800/80 bg-[#121217] active:scale-[0.98] transition"
+                    className={`group flex flex-col overflow-hidden rounded-2xl border backdrop-blur-md transition duration-200 hover:-translate-y-0.5 hover:border-white/25 active:scale-[0.98] ${glassCard}`}
                   >
                     <div className="relative aspect-[3/4] w-full overflow-hidden bg-zinc-900">
                       {comic.coverUrl ? (
@@ -463,14 +660,15 @@ export function LibraryView({ comics, isDemo, diagnostic }: LibraryViewProps) {
                           src={comic.coverUrl}
                           alt={comic.title}
                           loading="lazy"
-                          className="h-full w-full object-cover transition duration-300 group-hover:scale-[1.03]"
+                          className="h-full w-full object-cover transition duration-300 group-hover:scale-[1.04]"
                         />
                       ) : (
                         <div className="flex h-full w-full items-center justify-center text-zinc-700">
                           <BookOpen className="h-8 w-8" aria-hidden="true" />
                         </div>
                       )}
-                      <div className="pointer-events-none absolute inset-x-0 bottom-0 h-16 bg-gradient-to-t from-black/80 to-transparent" />
+                      <div className="pointer-events-none absolute inset-x-0 bottom-0 h-20 bg-gradient-to-t from-black/85 via-black/35 to-transparent" />
+
                       <button
                         type="button"
                         onClick={(e) => {
@@ -481,38 +679,62 @@ export function LibraryView({ comics, isDemo, diagnostic }: LibraryViewProps) {
                         aria-label={
                           isFav ? `Bỏ yêu thích ${comic.title}` : `Yêu thích ${comic.title}`
                         }
-                        className={`absolute left-2 top-2 flex h-7 w-7 items-center justify-center rounded-full backdrop-blur-sm transition cursor-pointer ${
+                        className={`absolute left-2 top-2 flex h-9 w-9 items-center justify-center rounded-full backdrop-blur-md transition cursor-pointer ${
                           isFav
-                            ? "bg-rose-600/90 text-white"
-                            : "bg-black/55 text-zinc-300 hover:text-white"
+                            ? "bg-rose-600 text-white shadow-md"
+                            : "bg-black/45 text-zinc-200 hover:bg-black/75"
                         }`}
                       >
                         <Heart
-                          className={`h-3.5 w-3.5 ${isFav ? "fill-current" : ""}`}
+                          className={`h-4 w-4 ${isFav ? "fill-current" : ""}`}
                           aria-hidden="true"
                         />
                       </button>
-                      <span className="absolute right-2 top-2 rounded-md bg-black/75 px-2 py-0.5 text-[11px] font-semibold text-zinc-100 backdrop-blur-sm">
+
+                      <span className="absolute right-2 top-2 rounded-lg bg-black/65 px-2 py-0.5 text-[11px] font-semibold text-zinc-100 backdrop-blur-md border border-white/10">
                         {comic.isOneshot ? "Oneshot" : `${comic.chapterCount} chap`}
                       </span>
+
+                      {/* Direct Quick Resume button so user skips detail hop */}
                       {progress && (
-                        <>
-                          <span className="absolute left-2 bottom-2.5 rounded-md bg-rose-600/90 px-2 py-0.5 text-[10px] font-semibold text-white">
-                            {progress.chapterName} • {pct}%
-                          </span>
-                          <div className="pointer-events-none absolute inset-x-0 bottom-0 h-1 bg-black/50">
-                            <div
-                              className="h-full bg-rose-500"
-                              style={{ width: `${pct}%` }}
-                            />
-                          </div>
-                        </>
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.preventDefault();
+                            e.stopPropagation();
+                            router.push(
+                              `/read/${encodeURIComponent(comic.id)}/${encodeURIComponent(
+                                progress.chapterId
+                              )}`
+                            );
+                          }}
+                          aria-label={`Đọc tiếp ngay ${comic.title}`}
+                          title={`Đọc tiếp ${progress.chapterName}`}
+                          className={`absolute right-2 bottom-2.5 flex h-9 w-9 items-center justify-center rounded-full shadow-lg transition hover:scale-105 active:scale-95 cursor-pointer ${accentBtn}`}
+                        >
+                          <Play className="h-4 w-4 fill-current translate-x-0.5" aria-hidden="true" />
+                        </button>
+                      )}
+
+                      {progress && (
+                        <div className="pointer-events-none absolute inset-x-0 bottom-0 h-1 bg-black/60">
+                          <div
+                            className={`h-full ${accentBar}`}
+                            style={{ width: `${pct}%` }}
+                          />
+                        </div>
                       )}
                     </div>
-                    <div className="p-2.5">
-                      <h3 className="line-clamp-2 text-[13px] font-semibold leading-snug text-zinc-100">
+
+                    <div className="flex flex-1 flex-col justify-between p-3 space-y-1">
+                      <h3 className="line-clamp-2 text-[13px] font-semibold leading-snug text-zinc-100 group-hover:text-white">
                         {comic.title}
                       </h3>
+                      {progress && (
+                        <p className="truncate text-[11px] font-mono tabular-nums text-zinc-400">
+                          {progress.chapterName} • {pct}%
+                        </p>
+                      )}
                     </div>
                   </Link>
                 );

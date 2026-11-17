@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import {
   ArrowUpDown,
@@ -9,6 +9,7 @@ import {
   ChevronLeft,
   ChevronRight,
   Columns2,
+  Eye,
   GalleryVerticalEnd,
   Search,
   Sun,
@@ -40,6 +41,14 @@ export function ChapterDrawer({
 }: ChapterDrawerProps) {
   const [query, setQuery] = useState("");
   const [descending, setDescending] = useState(false);
+  const activeChapterRef = useRef<HTMLAnchorElement | null>(null);
+
+  useEffect(() => {
+    const id = requestAnimationFrame(() => {
+      activeChapterRef.current?.scrollIntoView({ block: "center" });
+    });
+    return () => cancelAnimationFrame(id);
+  }, []);
 
   const visibleChapters = useMemo(() => {
     const base = descending ? [...comic.chapters].reverse() : comic.chapters;
@@ -53,14 +62,14 @@ export function ChapterDrawer({
   return (
     <div
       onClick={onClose}
-      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/70 backdrop-blur-sm"
+      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/75 backdrop-blur-sm"
     >
       <div
         onClick={(e) => e.stopPropagation()}
         role="dialog"
         aria-modal="true"
         aria-label="Chọn tập truyện"
-        className="flex max-h-[82dvh] w-full max-w-xl flex-col rounded-t-3xl sm:rounded-3xl border border-zinc-800 bg-[#111116]/98 shadow-2xl safe-bottom overflow-hidden"
+        className="flex max-h-[82dvh] w-full max-w-xl flex-col rounded-t-3xl sm:rounded-3xl border border-white/10 bg-[#0d0f16]/95 backdrop-blur-2xl shadow-2xl safe-bottom overflow-hidden"
       >
         <div className="flex items-center justify-between border-b border-zinc-800/80 px-5 py-4">
           <div className="min-w-0">
@@ -159,14 +168,15 @@ export function ChapterDrawer({
               return (
                 <Link
                   key={ch.id}
+                  ref={isCurrent ? activeChapterRef : null}
                   href={`/read/${encodeURIComponent(comic.id)}/${encodeURIComponent(
                     ch.id
                   )}`}
                   onClick={onClose}
                   className={`flex min-h-[54px] items-center justify-between gap-3 px-5 py-3 transition ${
                     isCurrent
-                      ? "bg-rose-600/15 text-rose-300"
-                      : "hover:bg-zinc-900/90 active:bg-zinc-800/70"
+                      ? "bg-rose-600/18 text-rose-200"
+                      : "hover:bg-white/5 active:bg-white/10"
                   }`}
                 >
                   <div className="min-w-0 flex-1">
@@ -223,6 +233,15 @@ export function PageGridDrawer({
   onSelectPage,
   onClose,
 }: PageGridDrawerProps) {
+  const activePageRef = useRef<HTMLButtonElement | null>(null);
+
+  useEffect(() => {
+    const id = requestAnimationFrame(() => {
+      activePageRef.current?.scrollIntoView({ block: "center" });
+    });
+    return () => cancelAnimationFrame(id);
+  }, []);
+
   return (
     <div
       onClick={onClose}
@@ -233,17 +252,17 @@ export function PageGridDrawer({
         role="dialog"
         aria-modal="true"
         aria-label="Chọn nhanh trang"
-        className="flex max-h-[82dvh] w-full max-w-2xl flex-col rounded-t-3xl sm:rounded-3xl border border-zinc-800 bg-[#111116]/98 shadow-2xl safe-bottom overflow-hidden"
+        className="flex max-h-[82dvh] w-full max-w-2xl flex-col rounded-t-3xl sm:rounded-3xl border border-white/10 bg-[#0d0f16]/95 backdrop-blur-2xl shadow-2xl safe-bottom overflow-hidden"
       >
         <div className="flex items-center justify-between border-b border-zinc-800/80 px-5 py-4">
           <h2 className="text-sm font-bold text-white">
-            Chọn nhanh trang ({currentPage + 1}/{pages.length})
+            Chọn nhanh trang (<span className="font-mono tabular-nums">{currentPage + 1}/{pages.length}</span>)
           </h2>
           <button
             type="button"
             onClick={onClose}
             aria-label="Đóng lưới trang"
-            className="flex h-9 w-9 items-center justify-center rounded-xl bg-zinc-800 text-zinc-300 hover:text-white cursor-pointer"
+            className="flex h-10 w-10 items-center justify-center rounded-xl bg-zinc-800 text-zinc-300 hover:text-white cursor-pointer"
           >
             <X className="h-4 w-4" aria-hidden="true" />
           </button>
@@ -255,15 +274,16 @@ export function PageGridDrawer({
             return (
               <button
                 key={page.id}
+                ref={active ? activePageRef : null}
                 type="button"
                 onClick={() => {
                   onSelectPage(idx);
                   onClose();
                 }}
-                className={`group relative aspect-[3/4] overflow-hidden rounded-xl border bg-zinc-900 transition cursor-pointer active:scale-95 ${
+                className={`group relative aspect-[3/4] overflow-hidden rounded-xl border kr-skeleton transition cursor-pointer active:scale-95 ${
                   active
-                    ? "border-rose-500 ring-2 ring-rose-500/40"
-                    : "border-zinc-800 hover:border-zinc-600"
+                    ? "border-rose-500 ring-2 ring-rose-500/50"
+                    : "border-white/10 hover:border-white/30"
                 }`}
               >
                 <img
@@ -512,6 +532,36 @@ export function SettingsSheet({ prefs, onChange, onClose }: SettingsSheetProps) 
                   }`}
                 >
                   {lvl}%
+                </button>
+              ))}
+            </div>
+          </div>
+
+          {/* Warm Amber Eye-Comfort Filter */}
+          <div className="space-y-2">
+            <div className="flex items-center gap-1.5 text-xs font-medium text-zinc-400">
+              <Eye className="h-3.5 w-3.5 text-orange-300" aria-hidden="true" />
+              <span>Lọc ánh sáng xanh (Tông ấm ban đêm)</span>
+            </div>
+            <div className="grid grid-cols-3 gap-2">
+              {(
+                [
+                  { value: 0, label: "Tắt (Chuẩn)" },
+                  { value: 15, label: "Ấm nhẹ (15%)" },
+                  { value: 30, label: "Ấm sâu (30%)" },
+                ] as const
+              ).map((opt) => (
+                <button
+                  key={opt.value}
+                  type="button"
+                  onClick={() => onChange({ ...prefs, warmTint: opt.value })}
+                  className={`h-10 rounded-xl text-xs font-semibold transition cursor-pointer ${
+                    prefs.warmTint === opt.value
+                      ? "bg-amber-600 text-white"
+                      : "border border-zinc-800 bg-zinc-900 text-zinc-300"
+                  }`}
+                >
+                  {opt.label}
                 </button>
               ))}
             </div>

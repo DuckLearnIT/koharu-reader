@@ -4,10 +4,12 @@ const PROGRESS_KEY = "koharu_reader_progress_v1";
 const PREFS_KEY = "koharu_reader_prefs_v1";
 const READ_CHAPS_KEY = "koharu_reader_read_chapters_v1";
 const FAVORITES_KEY = "koharu_reader_favorites_v1";
+const UI_THEME_KEY = "koharu_reader_ui_theme_v1";
 const STORAGE_EVENT = "koharu-reader-storage-change";
 
 export type ReadingMode = "vertical" | "paged-ltr" | "paged-rtl";
 export type PageFitMode = "screen" | "width";
+export type UiTheme = "obsidian" | "lagoon-ascii" | "sakura-ascii";
 
 export interface ReaderPrefs {
   readingMode: ReadingMode;
@@ -15,6 +17,7 @@ export interface ReaderPrefs {
   widthMode: "full" | "padded" | "compact";
   pageFit: PageFitMode;
   brightness: 100 | 85 | 70 | 55;
+  warmTint: 0 | 15 | 30;
   showPageBadge: boolean;
   autoScrollSpeed: 1 | 2 | 3;
 }
@@ -25,6 +28,7 @@ export const DEFAULT_PREFS: ReaderPrefs = {
   widthMode: "full",
   pageFit: "screen",
   brightness: 100,
+  warmTint: 0,
   showPageBadge: true,
   autoScrollSpeed: 1,
 };
@@ -32,6 +36,7 @@ export const DEFAULT_PREFS: ReaderPrefs = {
 export const EMPTY_PROGRESS: Record<string, ReadingProgress> = {};
 export const EMPTY_READ_CHAPS: Record<string, string[]> = {};
 export const EMPTY_FAVORITES: Record<string, boolean> = {};
+export const DEFAULT_UI_THEME: UiTheme = "obsidian";
 
 let cachedProgressRaw: string | null = null;
 let cachedProgressVal: Record<string, ReadingProgress> = EMPTY_PROGRESS;
@@ -44,6 +49,34 @@ let cachedPrefsVal: ReaderPrefs = DEFAULT_PREFS;
 
 let cachedFavRaw: string | null = null;
 let cachedFavVal: Record<string, boolean> = EMPTY_FAVORITES;
+
+let cachedThemeVal: UiTheme = DEFAULT_UI_THEME;
+
+export function loadUiTheme(): UiTheme {
+  if (typeof window === "undefined") return DEFAULT_UI_THEME;
+  try {
+    const raw = localStorage.getItem(UI_THEME_KEY);
+    if (raw === "obsidian" || raw === "lagoon-ascii" || raw === "sakura-ascii") {
+      cachedThemeVal = raw;
+    } else {
+      cachedThemeVal = DEFAULT_UI_THEME;
+    }
+    return cachedThemeVal;
+  } catch {
+    return DEFAULT_UI_THEME;
+  }
+}
+
+export function saveUiTheme(theme: UiTheme): void {
+  if (typeof window === "undefined") return;
+  try {
+    cachedThemeVal = theme;
+    localStorage.setItem(UI_THEME_KEY, theme);
+    notifyStorageChange();
+  } catch {
+    // Ignore storage errors
+  }
+}
 
 export function subscribeStorage(callback: () => void): () => void {
   if (typeof window === "undefined") return () => {};

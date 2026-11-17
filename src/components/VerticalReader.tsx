@@ -9,6 +9,7 @@ import {
   useSyncExternalStore,
 } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import {
   ArrowLeft,
   ArrowUpToLine,
@@ -65,6 +66,7 @@ export function VerticalReader({
   prevChapter,
   nextChapter,
 }: VerticalReaderProps) {
+  const router = useRouter();
   const [showHud, setShowHud] = useState(true);
   const [showSettings, setShowSettings] = useState(false);
   const [showChapters, setShowChapters] = useState(false);
@@ -106,6 +108,7 @@ export function VerticalReader({
 
   const pageRefs = useRef<Array<HTMLDivElement | null>>([]);
   const preloadedUrls = useRef<Set<string>>(new Set());
+  const prefetchedNextRef = useRef<string | null>(null);
   const restoredScrollRef = useRef(false);
   const lastScrollYRef = useRef(0);
   const lastPagedModeRef = useRef<"paged-ltr" | "paged-rtl">("paged-ltr");
@@ -160,7 +163,7 @@ export function VerticalReader({
     }
   }, [chapter.id, comic.id, pages.length, prefs.readingMode]);
 
-  // Preload surrounding pages (-1 .. +4) for zero-lag flipping and scrolling
+  // Preload surrounding pages (-1 .. +4) and prefetch next chapter route near end
   useEffect(() => {
     const start = Math.max(0, currentPage - 1);
     const end = Math.min(pages.length, currentPage + 5);
@@ -172,7 +175,19 @@ export function VerticalReader({
         img.src = url;
       }
     }
-  }, [currentPage, pages]);
+
+    if (
+      nextChapter &&
+      pages.length > 0 &&
+      currentPage >= Math.max(0, pages.length - 3) &&
+      prefetchedNextRef.current !== nextChapter.id
+    ) {
+      prefetchedNextRef.current = nextChapter.id;
+      router.prefetch(
+        `/read/${encodeURIComponent(comic.id)}/${encodeURIComponent(nextChapter.id)}`
+      );
+    }
+  }, [comic.id, currentPage, nextChapter, pages, router]);
 
   // Track active page via IntersectionObserver in Vertical mode
   useEffect(() => {
@@ -232,14 +247,21 @@ export function VerticalReader({
     pages.length,
   ]);
 
-  // Auto-hide HUD while scrolling down in Vertical mode
+  // Smart auto-hide HUD on scroll down & reveal on deliberate scroll-up or near chapter end
   useEffect(() => {
     if (isPaged) return;
     function onScroll() {
       const y = window.scrollY;
-      if (y - lastScrollYRef.current > 40 && y > 120) {
+      const delta = y - lastScrollYRef.current;
+      const docHeight = document.documentElement.scrollHeight;
+      if (delta > 40 && y > 120) {
         setShowHud(false);
         setShowSettings(false);
+      } else if (
+        delta < -50 ||
+        y + window.innerHeight >= docHeight - 140
+      ) {
+        setShowHud(true);
       }
       lastScrollYRef.current = y;
     }
@@ -503,8 +525,24 @@ export function VerticalReader({
       ? `${activePage.url}${activePage.url.includes("?") ? "&" : "?"}r=${activeErrRetry}`
       : activePage?.url;
 
+  const progressPct =
+    pages.length > 0 ? Math.round(((currentPage + 1) / pages.length) * 100) : 0;
+
   return (
     <div className="min-h-screen bg-[#050507] text-zinc-100">
+      {/* Hairline Reading Progress Strip */}
+      {pages.length > 0 && (
+        <div
+          aria-hidden="true"
+          className="pointer-events-none fixed inset-x-0 top-0 z-40 h-[2px] bg-white/5"
+        >
+          <div
+            className="h-full bg-rose-500 transition-[width] duration-150"
+            style={{ width: `${progressPct}%` }}
+          />
+        </div>
+      )}
+
       {/* Night Dimmer Overlay */}
       {prefs.brightness < 100 && (
         <div
@@ -514,9 +552,20 @@ export function VerticalReader({
         />
       )}
 
+      {/* Warm Amber Eye-Comfort Overlay */}
+      {(prefs.warmTint ?? 0) > 0 && (
+        <div
+          aria-hidden="true"
+          className="pointer-events-none fixed inset-0 z-40 transition-opacity duration-200 mix-blend-multiply"
+          style={{
+            backgroundColor: `rgba(255, 178, 86, ${(prefs.warmTint ?? 0) / 100})`,
+          }}
+        />
+      )}
+
       {/* Top Floating HUD */}
       <header
-        className={`fixed top-0 inset-x-0 z-30 safe-top border-b border-zinc-800/70 bg-[#09090b]/88 backdrop-blur-xl transition-all duration-200 ${
+        className={`fixed top-0 inset-x-0 z-30 safe-top border-b border-white/10 bg-[#080a0f]/82 backdrop-blur-2xl transition-all duration-200 ${
           showHud
             ? "translate-y-0 opacity-100"
             : "-translate-y-full opacity-0 pointer-events-none"
@@ -648,8 +697,8 @@ export function VerticalReader({
               }`}
             >
               {!loadedMap[currentPage] && (
-                <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
-                  <span className="rounded-full bg-zinc-900/90 border border-zinc-800 px-3.5 py-1.5 text-xs font-medium text-zinc-400">
+                <div className="pointer-events-none absolute inset-4 sm:inset-10 flex items-center justify-center rounded-2xl kr-skeleton border border-white/5">
+                  <span className="rounded-full bg-black/75 border border-white/10 px-4 py-1.5 text-xs font-mono font-medium text-zinc-300 backdrop-blur-md">
                     Đang tải trang {currentPage + 1}/{pages.length}...
                   </span>
                 </div>
@@ -767,7 +816,7 @@ export function VerticalReader({
                     }
                   >
                     {!isLoaded && (
-                      <div className="absolute inset-0 flex min-h-[180px] items-center justify-center bg-zinc-900/60">
+                      <div className="absolute inset-0 flex min-h-[200px] items-center justify-center kr-skeleton">
                         {retryCount > 0 ? (
                           <button
                             type="button"
@@ -775,7 +824,7 @@ export function VerticalReader({
                               e.stopPropagation();
                               retryPageImage(idx);
                             }}
-                            className="z-10 flex items-center gap-1.5 rounded-xl border border-zinc-700 bg-zinc-900 px-3 py-1.5 text-xs font-semibold text-zinc-200 cursor-pointer"
+                            className="z-10 flex items-center gap-1.5 rounded-xl border border-white/15 bg-zinc-900/90 px-3.5 py-2 text-xs font-semibold text-zinc-200 cursor-pointer backdrop-blur-md"
                           >
                             <RotateCcw
                               className="h-3.5 w-3.5 text-rose-400"
@@ -784,7 +833,7 @@ export function VerticalReader({
                             <span>Thử lại trang {idx + 1}</span>
                           </button>
                         ) : (
-                          <span className="rounded-full bg-zinc-800/90 px-3 py-1 text-xs font-medium text-zinc-400">
+                          <span className="rounded-full bg-black/65 border border-white/10 px-3.5 py-1 text-xs font-mono font-medium text-zinc-300 backdrop-blur-md">
                             Trang {idx + 1}
                           </span>
                         )}
@@ -983,7 +1032,7 @@ export function VerticalReader({
 
       {/* Bottom Floating Thumb-Zone HUD */}
       <footer
-        className={`fixed bottom-0 inset-x-0 z-30 safe-bottom border-t border-zinc-800/70 bg-[#09090b]/88 backdrop-blur-xl transition-all duration-200 ${
+        className={`fixed bottom-0 inset-x-0 z-30 safe-bottom border-t border-white/10 bg-[#080a0f]/82 backdrop-blur-2xl transition-all duration-200 ${
           showHud && !anyModalOpen
             ? "translate-y-0 opacity-100"
             : "translate-y-full opacity-0 pointer-events-none"
