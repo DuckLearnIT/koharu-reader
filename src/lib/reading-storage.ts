@@ -416,3 +416,28 @@ export function saveAiProvider(provider: AiTagProvider): void {
     // Ignore storage errors
   }
 }
+
+const AI_MODEL_STORAGE = "koharu_reader_ai_model_v1";
+
+export function loadAiModel(): string {
+  if (typeof window === "undefined") return "";
+  try {
+    return localStorage.getItem(AI_MODEL_STORAGE) ?? "";
+  } catch {
+    return "";
+  }
+}
+
+export function saveAiModel(model: string): void {
+  if (typeof window === "undefined") return;
+  try {
+    const clean = model.trim();
+    if (clean) {
+      localStorage.setItem(AI_MODEL_STORAGE, clean);
+    } else {
+      localStorage.removeItem(AI_MODEL_STORAGE);
+    }
+  } catch {
+    // Ignore storage errors
+  }
+}

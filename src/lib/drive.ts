@@ -175,6 +175,21 @@ function isCoverFile(file: drive_v3.Schema$File): boolean {
   return /^(cover|poster|thumb|bia)\./i.test(name);
 }
 
+function pickDistributedMiddleItems<T>(items: T[], count = 5): T[] {
+  if (items.length <= count) return items;
+  const out: T[] = [];
+  const used = new Set<number>();
+  for (let i = 0; i < count; i++) {
+    const ratio = (i + 0.5) / count;
+    const idx = Math.min(items.length - 1, Math.max(0, Math.floor(items.length * ratio)));
+    if (!used.has(idx)) {
+      used.add(idx);
+      out.push(items[idx]);
+    }
+  }
+  return out;
+}
+
 function toImageProxyUrl(fileId: string, modifiedTime?: string | null): string {
   const v = modifiedTime ? encodeURIComponent(modifiedTime) : "1";
   return `/api/image/${encodeURIComponent(fileId)}?v=${v}`;
@@ -363,7 +378,7 @@ export async function fetchLibraryFromDrive(): Promise<{
             if (!coverUrl && chImgs[0]?.id) {
               coverUrl = toImageProxyUrl(chImgs[0].id, chImgs[0].modifiedTime);
             }
-            for (const im of chImgs.slice(0, 3)) {
+            for (const im of pickDistributedMiddleItems(chImgs, 5)) {
               if (im.id && !sampleIds.includes(im.id)) {
                 sampleIds.push(im.id);
               }
@@ -388,7 +403,7 @@ export async function fetchLibraryFromDrive(): Promise<{
             characters: sidecarMeta?.characters,
             tags: sidecarMeta?.tags,
             summary: sidecarMeta?.summary || undefined,
-            sampleImageIds: sampleIds.slice(0, 3),
+            sampleImageIds: sampleIds.slice(0, 5),
           };
         }
 
@@ -398,10 +413,10 @@ export async function fetchLibraryFromDrive(): Promise<{
         const coverUrl = coverImg?.id
           ? toImageProxyUrl(coverImg.id, coverImg.modifiedTime)
           : "";
-        const sampleIds = [
-          coverImg?.id,
-          ...contentImages.slice(0, 3).map((x) => x.id),
-        ].filter((id): id is string => Boolean(id));
+        const sourcePool = contentImages.length > 0 ? contentImages : directImages;
+        const sampleIds = pickDistributedMiddleItems(sourcePool, 5)
+          .map((x) => x.id)
+          .filter((id): id is string => Boolean(id));
 
         return {
           id: folder.id,
@@ -414,7 +429,7 @@ export async function fetchLibraryFromDrive(): Promise<{
           characters: sidecarMeta?.characters,
           tags: sidecarMeta?.tags,
           summary: sidecarMeta?.summary || undefined,
-          sampleImageIds: Array.from(new Set(sampleIds)).slice(0, 3),
+          sampleImageIds: Array.from(new Set(sampleIds)).slice(0, 5),
           chapters: [
             {
               id: folder.id,

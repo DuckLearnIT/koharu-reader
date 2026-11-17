@@ -6,6 +6,7 @@ import {
   Download,
   KeyRound,
   Loader2,
+  RefreshCw,
   Save,
   Square,
   Upload,
@@ -16,15 +17,27 @@ import type { ComicSeries, ComicTagMeta } from "@/types/comic";
 import {
   type AiTagProvider,
   loadAiKey,
+  loadAiModel,
   loadAiProvider,
   loadDeepSeekKey,
   resolveComicMeta,
   saveAiKey,
+  saveAiModel,
   saveAiProvider,
   saveBulkComicMeta,
   saveComicMeta,
   saveDeepSeekKey,
 } from "@/lib/reading-storage";
+
+const DEFAULT_MODEL_OPTIONS: Array<{ id: string; label: string }> = [
+  { id: "", label: "Tự động theo hãng (gemini-2.5-flash / deepseek-chat)" },
+  { id: "gemini-2.5-flash", label: "Gemini 2.5 Flash (Vision 5 ảnh — Khuyên dùng)" },
+  { id: "gemini-2.5-pro", label: "Gemini 2.5 Pro (Vision 5 ảnh — Nhận diện sâu nhất)" },
+  { id: "gemini-2.5-flash-lite", label: "Gemini 2.5 Flash-Lite (Vision 5 ảnh — Siêu nhanh)" },
+  { id: "gemini-2.0-flash", label: "Gemini 2.0 Flash (Vision 5 ảnh)" },
+  { id: "deepseek-chat", label: "DeepSeek V3 Chat (Phân tích tên bộ & chương con)" },
+  { id: "deepseek-reasoner", label: "DeepSeek R1 Reasoner (Suy luận sâu)" },
+];
 
 interface TagManagerModalProps {
   comics: ComicSeries[];
@@ -43,6 +56,9 @@ export function TagManagerModal({
   const [browserKey, setBrowserKey] = useState(() => loadAiKey());
   const [deepseekKey, setDeepseekKey] = useState(() => loadDeepSeekKey());
   const [provider, setProvider] = useState<AiTagProvider>(() => loadAiProvider());
+  const [selectedModel, setSelectedModel] = useState(() => loadAiModel());
+  const [modelOptions, setModelOptions] = useState(DEFAULT_MODEL_OPTIONS);
+  const [isLoadingModels, setIsLoadingModels] = useState(false);
   const [showKeyInput, setShowKeyInput] = useState(false);
 
   // Batch scan state
@@ -92,6 +108,42 @@ export function TagManagerModal({
     return !m.parody && m.characters.length === 0 && m.tags.length === 0;
   });
 
+  async function handleRefreshModels() {
+    if (isLoadingModels) return;
+    setIsLoadingModels(true);
+    try {
+      const res = await fetch("/api/ai-tags", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "list-models",
+          apiKey: browserKey.trim() || undefined,
+          deepseekKey: deepseekKey.trim() || undefined,
+        }),
+      });
+      const data = (await res.json()) as {
+        ok?: boolean;
+        models?: Array<{ id: string; label: string }>;
+      };
+      if (data.ok && data.models && data.models.length > 0) {
+        const seen = new Set<string>([""]);
+        const merged: Array<{ id: string; label: string }> = [DEFAULT_MODEL_OPTIONS[0]];
+        for (const m of [...data.models, ...DEFAULT_MODEL_OPTIONS.slice(1)]) {
+          if (!seen.has(m.id)) {
+            seen.add(m.id);
+            merged.push({ id: m.id, label: m.label });
+          }
+        }
+        setModelOptions(merged);
+        setStatusMsg(`Đã đồng bộ ${data.models.length} model mới nhất từ API`);
+      }
+    } catch {
+      // Keep default options
+    } finally {
+      setIsLoadingModels(false);
+    }
+  }
+
   async function scanOneComic(comic: ComicSeries): Promise<ComicTagMeta> {
     const keyToUse = browserKey.trim() || undefined;
     const dsKeyToUse = deepseekKey.trim() || undefined;
@@ -104,9 +156,11 @@ export function TagManagerModal({
         coverUrl: comic.coverUrl,
         sampleImageIds: comic.sampleImageIds,
         chapterIds: comic.chapters.map((ch) => ch.id),
+        chapterNames: comic.chapters.map((ch) => ch.name),
         apiKey: keyToUse,
         deepseekKey: dsKeyToUse,
         provider,
+        model: selectedModel.trim() || undefined,
       }),
     });
     const data = (await res.json()) as {
@@ -364,6 +418,42 @@ export function TagManagerModal({
                 </div>
               </div>
             )}
+
+            {/* Model selector row (always accessible) */}
+            <div className="pt-1 border-t border-white/10 space-y-1.5">
+              <div className="flex items-center justify-between gap-2">
+                <label className="text-[11px] font-medium text-zinc-300">
+                  Model quét AI (lấy mẫu 5 ảnh ở giữa các phần / truyện con)
+                </label>
+                <button
+                  type="button"
+                  onClick={handleRefreshModels}
+                  disabled={isLoadingModels}
+                  className="inline-flex items-center gap-1 text-[11px] font-semibold text-cyan-400 hover:text-cyan-300 cursor-pointer disabled:opacity-50"
+                >
+                  <RefreshCw
+                    className={`h-3 w-3 ${isLoadingModels ? "animate-spin" : ""}`}
+                    aria-hidden="true"
+                  />
+                  <span>Cập nhật model mới</span>
+                </button>
+              </div>
+              <select
+                value={selectedModel}
+                onChange={(e) => {
+                  setSelectedModel(e.target.value);
+                  saveAiModel(e.target.value);
+                }}
+                aria-label="Chọn model AI quét tag"
+                className="h-9 w-full rounded-xl border border-white/15 bg-zinc-900 px-3 text-xs text-zinc-100 focus:border-cyan-400 focus:outline-none"
+              >
+                {modelOptions.map((opt) => (
+                  <option key={opt.id || "__auto__"} value={opt.id}>
+                    {opt.label}
+                  </option>
+                ))}
+              </select>
+            </div>
           </div>
 
           {initialComic ? (
@@ -378,12 +468,12 @@ export function TagManagerModal({
                 {isScanning ? (
                   <>
                     <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
-                    <span>AI đang phân tích bìa & tên truyện...</span>
+                    <span>AI đang quét 5 ảnh giữa truyện & chương con...</span>
                   </>
                 ) : (
                   <>
                     <Wand2 className="h-4 w-4" aria-hidden="true" />
-                    <span>AI Tự Động Nhận Diện Parody, Nhân Vật & Tag</span>
+                    <span>Quét AI Thông Minh (5 Ảnh Giữa Truyện + Truyện Con)</span>
                   </>
                 )}
               </button>

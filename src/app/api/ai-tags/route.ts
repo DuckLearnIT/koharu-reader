@@ -70,13 +70,30 @@ function normalizeTagArray(raw: unknown, maxLen: number): string[] {
   return out;
 }
 
+function pickDistributedMiddle<T>(items: T[], count = 5): T[] {
+  if (items.length <= count) return items;
+  const out: T[] = [];
+  const used = new Set<number>();
+  for (let i = 0; i < count; i++) {
+    const ratio = (i + 0.5) / count;
+    const idx = Math.min(items.length - 1, Math.max(0, Math.floor(items.length * ratio)));
+    if (!used.has(idx)) {
+      used.add(idx);
+      out.push(items[idx]);
+    }
+  }
+  return out;
+}
+
 const TAG_SYSTEM_PROMPT =
-  "Bạn là chuyên gia phân loại truyện tranh, doujinshi và fanart anime/game (kiểu thư viện Hitomi / Pixiv / Danbooru). " +
-  "Từ tên thư mục và các trang ảnh mẫu đính kèm (nếu có), hãy nhận diện chính xác:\n" +
+  "Bạn là chuyên gia phân loại truyện tranh, doujinshi, tuyển tập (anthology) và fanart anime/game (kiểu thư viện Hitomi / Pixiv / Danbooru). " +
+  "LƯU Ý QUAN TRỌNG: Một bộ truyện có thể chứa NHIỀU TRUYỆN CON / CHƯƠNG NHỎ với các nhân vật và thể loại khác nhau. " +
+  "Bạn được cung cấp tên thư mục, danh sách tên các chương/truyện con (nếu có) và tới 5 bức ảnh lấy mẫu ở giữa các phần của bộ truyện. " +
+  "Hãy quét KỸ TẤT CẢ 5 bức ảnh mẫu và tên chương để tổng hợp ĐẦY ĐỦ:\n" +
   "1. `parody`: Tên tác phẩm/game/anime gốc theo chuẩn quốc tế (vd: 'Blue Archive', 'Genshin Impact', 'Honkai: Star Rail', 'Fate/Grand Order', 'Touhou Project', 'Original' nếu không phải parody).\n" +
-  "2. `characters`: Mảng tên các nhân vật xuất hiện chính xác nhất (tên chuẩn tiếng Anh/Romaji phổ biến, vd: ['Takanashi Hoshino', 'Sunaookami Shiroko']). Nếu là nhân vật gốc hoàn toàn hoặc không rõ tên riêng, trả mảng rỗng [] hoặc ghi ngắn như ['Original Girl'].\n" +
-  "3. `tags`: Mảng tối đa 6 tag thể loại/đặc trưng ngắn gọn bằng tiếng Anh chuẩn tag web truyện (vd: ['vanilla', 'romance', 'schoolgirl', 'swimsuit', 'full color', 'oneshot']).\n" +
-  "4. `summary`: 1 câu tiếng Việt ngắn gọn mô tả bối cảnh/nội dung chính.\n" +
+  "2. `characters`: Mảng TẤT CẢ nhân vật xuất hiện ở bất kỳ bức ảnh/truyện con nào (tối đa 10 nhân vật, tên chuẩn tiếng Anh/Romaji phổ biến, vd: ['Takanashi Hoshino', 'Sunaookami Shiroko', 'Sorasaki Hina']). Nếu là nhân vật gốc hoàn toàn, trả mảng rỗng [] hoặc ['Original Girl'].\n" +
+  "3. `tags`: Mảng tối đa 10 tag thể loại/đặc trưng bao quát các truyện con trong bộ bằng tiếng Anh chuẩn tag web truyện (vd: ['anthology', 'vanilla', 'romance', 'schoolgirl', 'swimsuit', 'tsundere', 'full color', 'oneshot']).\n" +
+  "4. `summary`: 1 câu tiếng Việt ngắn gọn mô tả bối cảnh/nội dung chính (hoặc các tuyến truyện con).\n" +
   "CHỈ trả về JSON hợp lệ đúng schema: {\"parody\": string, \"characters\": string[], \"tags\": string[], \"summary\": string}.";
 
 function parseTagMetaJson(text: string): ComicTagMeta {
@@ -93,18 +110,30 @@ function parseTagMetaJson(text: string): ComicTagMeta {
 
   return {
     parody: String(parsed.parody ?? "").trim() || undefined,
-    characters: normalizeTagArray(parsed.characters, 6),
-    tags: normalizeTagArray(parsed.tags, 8).map((t) => t.toLowerCase()),
+    characters: normalizeTagArray(parsed.characters, 10),
+    tags: normalizeTagArray(parsed.tags, 10).map((t) => t.toLowerCase()),
     summary: String(parsed.summary ?? "").trim() || undefined,
     updatedAt: Date.now(),
     source: "ai",
   };
 }
 
+function buildContextPrompt(title: string, chapterNames: string[], imageCount: number): string {
+  const cleanCh = chapterNames
+    .map((c) => c.trim())
+    .filter((c) => c && c.toLowerCase() !== "oneshot");
+  const chLine =
+    cleanCh.length > 0
+      ? `\nDanh sách chương / truyện con (${cleanCh.length}): ${cleanCh.slice(0, 20).join(" | ")}`
+      : "";
+  return `Tên bộ truyện: "${title}"${chLine}\nSố ảnh lấy mẫu ở giữa các phần đính kèm: ${imageCount}`;
+}
+
 async function callDeepSeekTagging(
   apiKey: string,
   model: string,
-  title: string
+  title: string,
+  chapterNames: string[]
 ): Promise<ComicTagMeta> {
   const res = await fetch("https://api.deepseek.com/v1/chat/completions", {
     method: "POST",
@@ -120,7 +149,7 @@ async function callDeepSeekTagging(
         { role: "system", content: TAG_SYSTEM_PROMPT },
         {
           role: "user",
-          content: `Tên thư mục truyện: "${title}"\nHãy trả về JSON phân loại parody, characters, tags, summary.`,
+          content: `${buildContextPrompt(title, chapterNames, 0)}\nHãy trả về JSON phân loại parody, characters, tags, summary.`,
         },
       ],
     }),
@@ -150,9 +179,10 @@ async function callGeminiTagging(
   apiKey: string,
   model: string,
   title: string,
+  chapterNames: string[],
   images: Array<{ mimeType: string; base64: string }>
 ): Promise<ComicTagMeta> {
-  const userText = `Tên thư mục truyện: "${title}"\nSố ảnh mẫu đính kèm: ${images.length}`;
+  const userText = buildContextPrompt(title, chapterNames, images.length);
   const parts: Array<Record<string, unknown>> = [{ text: userText }];
   for (const img of images) {
     parts.push({
@@ -224,13 +254,91 @@ export async function GET() {
   });
 }
 
+export interface AiModelOption {
+  id: string;
+  label: string;
+  provider: "gemini" | "deepseek";
+}
+
+async function fetchLiveModels(
+  geminiKey?: string,
+  deepSeekKey?: string
+): Promise<AiModelOption[]> {
+  const out: AiModelOption[] = [];
+  const seen = new Set<string>();
+
+  if (geminiKey) {
+    try {
+      const res = await fetch(
+        `https://generativelanguage.googleapis.com/v1beta/models?pageSize=100&key=${encodeURIComponent(
+          geminiKey
+        )}`
+      );
+      if (res.ok) {
+        const data = (await res.json()) as {
+          models?: Array<{
+            name?: string;
+            displayName?: string;
+            supportedGenerationMethods?: string[];
+          }>;
+        };
+        const excluded = ["embedding", "aqa", "-tts", "imagen", "veo", "-live", "robotics"];
+        for (const m of data.models ?? []) {
+          if (!m.supportedGenerationMethods?.includes("generateContent")) continue;
+          const id = (m.name || "").replace(/^models\//, "").trim();
+          const low = id.toLowerCase();
+          if (!id || !low.includes("gemini") || excluded.some((x) => low.includes(x))) continue;
+          if (!seen.has(id)) {
+            seen.add(id);
+            out.push({
+              id,
+              label: `${m.displayName || id} (Gemini Vision)`,
+              provider: "gemini",
+            });
+          }
+        }
+      }
+    } catch {
+      // Ignore live fetch error
+    }
+  }
+
+  if (deepSeekKey) {
+    try {
+      const res = await fetch("https://api.deepseek.com/v1/models", {
+        headers: { Authorization: `Bearer ${deepSeekKey}` },
+      });
+      if (res.ok) {
+        const data = (await res.json()) as { data?: Array<{ id?: string }> };
+        for (const m of data.data ?? []) {
+          const id = (m.id || "").trim();
+          if (id && !seen.has(id)) {
+            seen.add(id);
+            out.push({
+              id,
+              label: `${id} (DeepSeek)`,
+              provider: "deepseek",
+            });
+          }
+        }
+      }
+    } catch {
+      // Ignore live fetch error
+    }
+  }
+
+  return out;
+}
+
 export async function POST(req: NextRequest) {
   let body: {
+    action?: "tag" | "list-models";
     comicId?: string;
     title?: string;
     coverUrl?: string;
     sampleImageIds?: string[];
     chapterIds?: string[];
+    chapterNames?: string[];
     apiKey?: string;
     deepseekKey?: string;
     provider?: "auto" | "gemini" | "deepseek";
@@ -245,24 +353,32 @@ export async function POST(req: NextRequest) {
 
   const geminiKeys = resolveGeminiKeys(body.apiKey);
   const deepSeekKeys = resolveDeepSeekKeys(body.deepseekKey || body.apiKey);
+
+  if (body.action === "list-models") {
+    const models = await fetchLiveModels(geminiKeys[0], deepSeekKeys[0]);
+    return NextResponse.json({ ok: true, models });
+  }
+
   const requestedModel = (body.model || "").trim();
   const providerPref = body.provider || "auto";
   const clientTypedDeepSeek = Boolean(body.apiKey?.trim().startsWith("sk-") && !body.deepseekKey);
   const useDeepSeek =
-    providerPref === "deepseek"
+    requestedModel.toLowerCase().startsWith("deepseek-")
       ? true
-      : providerPref === "gemini"
+      : requestedModel.toLowerCase().startsWith("gemini-")
         ? false
-        : requestedModel.toLowerCase().startsWith("deepseek-") ||
-          clientTypedDeepSeek ||
-          (geminiKeys.length === 0 && deepSeekKeys.length > 0);
+        : providerPref === "deepseek"
+          ? true
+          : providerPref === "gemini"
+            ? false
+            : clientTypedDeepSeek || (geminiKeys.length === 0 && deepSeekKeys.length > 0);
 
   const keys = useDeepSeek ? deepSeekKeys : geminiKeys;
   if (keys.length === 0) {
     return NextResponse.json(
       {
         error:
-          "Chưa có GEMINI_API_KEY hoặc DEEPSEEK_API_KEY trên Vercel/trình duyệt. Hãy nhập key của bạn để quét AI tag.",
+          "Chưa có GEMINI_API_KEY hoặc DEEPSEEK_API_KEY phù hợp với model đã chọn. Hãy nhập key để quét AI tag.",
         needsKey: true,
       },
       { status: 400 }
@@ -270,15 +386,20 @@ export async function POST(req: NextRequest) {
   }
 
   const title = (body.title || "").trim() || "Unknown Comic";
+  const chapterNames = Array.isArray(body.chapterNames) ? body.chapterNames : [];
   const model = useDeepSeek
-    ? requestedModel || DEFAULT_DEEPSEEK_TAG_MODEL
-    : requestedModel || DEFAULT_TAG_MODEL;
+    ? requestedModel.toLowerCase().startsWith("deepseek-")
+      ? requestedModel
+      : DEFAULT_DEEPSEEK_TAG_MODEL
+    : requestedModel && !requestedModel.toLowerCase().startsWith("deepseek-")
+      ? requestedModel
+      : DEFAULT_TAG_MODEL;
 
   if (useDeepSeek) {
     let lastErr: unknown = null;
     for (const key of keys) {
       try {
-        const meta = await callDeepSeekTagging(key, model, title);
+        const meta = await callDeepSeekTagging(key, model, title, chapterNames);
         return NextResponse.json({ ok: true, meta, textOnly: true });
       } catch (err) {
         const typed = err as Error & { status?: number };
@@ -293,48 +414,92 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: message || "Không thể tạo tag AI từ DeepSeek" }, { status: 502 });
   }
 
-  // Collect up to 3 image IDs (from sampleImageIds -> coverUrl -> first chapter)
+  // Collect 5 representative middle images across chapters / sub-stories
   const candidateIds: string[] = [];
-  for (const id of body.sampleImageIds ?? []) {
-    if (id && !candidateIds.includes(id)) candidateIds.push(id);
-  }
-  const coverFileId = extractFileIdFromProxyUrl(body.coverUrl);
-  if (coverFileId && !candidateIds.includes(coverFileId)) {
-    candidateIds.unshift(coverFileId);
-  }
+  const chapterIds = Array.isArray(body.chapterIds) ? body.chapterIds.filter(Boolean) : [];
 
-  if (candidateIds.length < 2 && isDriveConfigured() && body.chapterIds?.[0]) {
+  if (isDriveConfigured() && chapterIds.length > 1) {
+    // Multi-chapter / multi-story series: pick up to 5 distributed chapters and sample the middle page of each
+    const sampledChapters = pickDistributedMiddle(chapterIds, 5);
+    const chapterPagesList = await Promise.all(
+      sampledChapters.map((chId) => getChapterPages(chId).catch(() => []))
+    );
+    for (const pages of chapterPagesList) {
+      if (pages.length === 0) continue;
+      const midPage = pages[Math.floor(pages.length * 0.5)] ?? pages[0];
+      const pid = extractFileIdFromProxyUrl(midPage.url) || midPage.id;
+      if (pid && !candidateIds.includes(pid)) {
+        candidateIds.push(pid);
+      }
+    }
+    // If still fewer than 5 images, fill with 25% / 75% pages from those chapters
+    if (candidateIds.length < 5) {
+      for (const pages of chapterPagesList) {
+        for (const p of pickDistributedMiddle(pages, 3)) {
+          const pid = extractFileIdFromProxyUrl(p.url) || p.id;
+          if (pid && !candidateIds.includes(pid)) {
+            candidateIds.push(pid);
+            if (candidateIds.length >= 5) break;
+          }
+        }
+        if (candidateIds.length >= 5) break;
+      }
+    }
+  } else if (isDriveConfigured() && chapterIds.length === 1) {
+    // Single folder / anthology oneshot: pick 5 evenly distributed middle pages (10%, 30%, 50%, 70%, 90%)
     try {
-      const pages = await getChapterPages(body.chapterIds[0]);
-      for (const p of pages.slice(0, 3)) {
+      const pages = await getChapterPages(chapterIds[0]);
+      for (const p of pickDistributedMiddle(pages, 5)) {
         const pid = extractFileIdFromProxyUrl(p.url) || p.id;
         if (pid && !candidateIds.includes(pid)) {
           candidateIds.push(pid);
         }
       }
     } catch {
-      // Proceed with whatever cover/title we have
+      // Fallback to sampleImageIds below
     }
   }
 
-  const images: Array<{ mimeType: string; base64: string }> = [];
-  for (const fileId of candidateIds.slice(0, 3)) {
-    const img = await fetchDriveImageBase64(fileId);
-    if (img) images.push(img);
+  for (const id of body.sampleImageIds ?? []) {
+    if (id && !candidateIds.includes(id) && candidateIds.length < 5) {
+      candidateIds.push(id);
+    }
   }
+  const coverFileId = extractFileIdFromProxyUrl(body.coverUrl);
+  if (coverFileId && !candidateIds.includes(coverFileId) && candidateIds.length < 5) {
+    candidateIds.push(coverFileId);
+  }
+
+  const fetchedImages = await Promise.all(
+    candidateIds.slice(0, 5).map((fileId) => fetchDriveImageBase64(fileId))
+  );
+  const images = fetchedImages.filter(
+    (img): img is { mimeType: string; base64: string } => Boolean(img)
+  );
 
   let lastErr: unknown = null;
   for (const key of keys) {
     try {
-      const meta = await callGeminiTagging(key, model, title, images);
-      return NextResponse.json({ ok: true, meta });
+      const meta = await callGeminiTagging(key, model, title, chapterNames, images);
+      return NextResponse.json({ ok: true, meta, sampledCount: images.length });
     } catch (err) {
       const typed = err as Error & { status?: number; blocked?: boolean };
       lastErr = typed;
       if (typed.blocked && images.length > 0) {
-        // Fallback: retry with title-only (0 images) when Vision filter blocks spicy cover
+        // Fallback 1: if 1 of the 5 middle images triggered safety, try first+middle 2 images before dropping to 0 images
+        if (images.length > 2) {
+          try {
+            const metaPartial = await callGeminiTagging(key, model, title, chapterNames, [
+              images[0],
+              images[Math.floor(images.length / 2)],
+            ]);
+            return NextResponse.json({ ok: true, meta: metaPartial, sampledCount: 2 });
+          } catch {
+            // Continue to title+chapterNames fallback
+          }
+        }
         try {
-          const metaText = await callGeminiTagging(key, model, title, []);
+          const metaText = await callGeminiTagging(key, model, title, chapterNames, []);
           return NextResponse.json({ ok: true, meta: metaText, fallbackTitleOnly: true });
         } catch (innerErr) {
           lastErr = innerErr;
