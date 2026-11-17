@@ -232,6 +232,8 @@ export async function POST(req: NextRequest) {
     sampleImageIds?: string[];
     chapterIds?: string[];
     apiKey?: string;
+    deepseekKey?: string;
+    provider?: "auto" | "gemini" | "deepseek";
     model?: string;
   };
 
@@ -242,13 +244,18 @@ export async function POST(req: NextRequest) {
   }
 
   const geminiKeys = resolveGeminiKeys(body.apiKey);
-  const deepSeekKeys = resolveDeepSeekKeys(body.apiKey);
+  const deepSeekKeys = resolveDeepSeekKeys(body.deepseekKey || body.apiKey);
   const requestedModel = (body.model || "").trim();
-  const clientTypedDeepSeek = Boolean(body.apiKey?.trim().startsWith("sk-"));
+  const providerPref = body.provider || "auto";
+  const clientTypedDeepSeek = Boolean(body.apiKey?.trim().startsWith("sk-") && !body.deepseekKey);
   const useDeepSeek =
-    requestedModel.toLowerCase().startsWith("deepseek-") ||
-    clientTypedDeepSeek ||
-    (geminiKeys.length === 0 && deepSeekKeys.length > 0);
+    providerPref === "deepseek"
+      ? true
+      : providerPref === "gemini"
+        ? false
+        : requestedModel.toLowerCase().startsWith("deepseek-") ||
+          clientTypedDeepSeek ||
+          (geminiKeys.length === 0 && deepSeekKeys.length > 0);
 
   const keys = useDeepSeek ? deepSeekKeys : geminiKeys;
   if (keys.length === 0) {

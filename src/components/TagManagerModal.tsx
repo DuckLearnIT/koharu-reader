@@ -14,11 +14,16 @@ import {
 } from "lucide-react";
 import type { ComicSeries, ComicTagMeta } from "@/types/comic";
 import {
+  type AiTagProvider,
   loadAiKey,
+  loadAiProvider,
+  loadDeepSeekKey,
   resolveComicMeta,
   saveAiKey,
+  saveAiProvider,
   saveBulkComicMeta,
   saveComicMeta,
+  saveDeepSeekKey,
 } from "@/lib/reading-storage";
 
 interface TagManagerModalProps {
@@ -36,6 +41,8 @@ export function TagManagerModal({
 }: TagManagerModalProps) {
   const [hasServerKey, setHasServerKey] = useState<boolean | null>(null);
   const [browserKey, setBrowserKey] = useState(() => loadAiKey());
+  const [deepseekKey, setDeepseekKey] = useState(() => loadDeepSeekKey());
+  const [provider, setProvider] = useState<AiTagProvider>(() => loadAiProvider());
   const [showKeyInput, setShowKeyInput] = useState(false);
 
   // Batch scan state
@@ -65,7 +72,7 @@ export function TagManagerModal({
       .then((d: { hasServerKey?: boolean }) => {
         const ok = Boolean(d?.hasServerKey);
         setHasServerKey(ok);
-        if (!ok && !loadAiKey()) {
+        if (!ok && !loadAiKey() && !loadDeepSeekKey()) {
           setShowKeyInput(true);
         }
       })
@@ -87,6 +94,7 @@ export function TagManagerModal({
 
   async function scanOneComic(comic: ComicSeries): Promise<ComicTagMeta> {
     const keyToUse = browserKey.trim() || undefined;
+    const dsKeyToUse = deepseekKey.trim() || undefined;
     const res = await fetch("/api/ai-tags", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -97,6 +105,8 @@ export function TagManagerModal({
         sampleImageIds: comic.sampleImageIds,
         chapterIds: comic.chapters.map((ch) => ch.id),
         apiKey: keyToUse,
+        deepseekKey: dsKeyToUse,
+        provider,
       }),
     });
     const data = (await res.json()) as {
@@ -280,8 +290,8 @@ export function TagManagerModal({
                 <span>
                   {hasServerKey
                     ? "Đã có AI API Key trên server (sẵn sàng quét AI)"
-                    : browserKey
-                      ? "Đang dùng AI API key đã lưu trên trình duyệt"
+                    : browserKey || deepseekKey
+                      ? `Đang lưu: ${browserKey ? "Gemini ✓" : ""}${browserKey && deepseekKey ? " · " : ""}${deepseekKey ? "DeepSeek ✓" : ""}`
                       : "Cần Gemini / DeepSeek API Key để quét AI tự động"}
                 </span>
               </div>
@@ -295,17 +305,63 @@ export function TagManagerModal({
             </div>
 
             {showKeyInput && (
-              <div className="flex gap-2">
-                <input
-                  type="password"
-                  value={browserKey}
-                  onChange={(e) => {
-                    setBrowserKey(e.target.value);
-                    saveAiKey(e.target.value);
-                  }}
-                  placeholder="Dán AIza... (Gemini) hoặc sk-... (DeepSeek)"
-                  className="h-10 flex-1 rounded-xl border border-white/15 bg-zinc-900 px-3 text-sm text-zinc-100 placeholder:text-zinc-500 focus:border-cyan-400 focus:outline-none"
-                />
+              <div className="space-y-2.5 pt-1">
+                <div className="space-y-1">
+                  <label className="text-[11px] font-medium text-zinc-400">
+                    1. Gemini API Key (giữ nguyên key cũ, quét bìa Vision)
+                  </label>
+                  <input
+                    type="password"
+                    value={browserKey}
+                    onChange={(e) => {
+                      setBrowserKey(e.target.value);
+                      saveAiKey(e.target.value);
+                    }}
+                    placeholder="Dán AIza... (Gemini)"
+                    className="h-9 w-full rounded-xl border border-white/15 bg-zinc-900 px-3 text-sm text-zinc-100 placeholder:text-zinc-500 focus:border-cyan-400 focus:outline-none"
+                  />
+                </div>
+                <div className="space-y-1">
+                  <label className="text-[11px] font-medium text-zinc-400">
+                    2. DeepSeek API Key (độc lập, không ghi đè Gemini)
+                  </label>
+                  <input
+                    type="password"
+                    value={deepseekKey}
+                    onChange={(e) => {
+                      setDeepseekKey(e.target.value);
+                      saveDeepSeekKey(e.target.value);
+                    }}
+                    placeholder="Dán sk-... (DeepSeek)"
+                    className="h-9 w-full rounded-xl border border-white/15 bg-zinc-900 px-3 text-sm text-zinc-100 placeholder:text-zinc-500 focus:border-cyan-400 focus:outline-none"
+                  />
+                </div>
+                <div className="flex items-center gap-1.5 pt-0.5">
+                  <span className="text-[11px] text-zinc-400 mr-1">Ưu tiên:</span>
+                  {(
+                    [
+                      ["auto", "Tự động"],
+                      ["gemini", "Gemini"],
+                      ["deepseek", "DeepSeek"],
+                    ] as const
+                  ).map(([val, label]) => (
+                    <button
+                      key={val}
+                      type="button"
+                      onClick={() => {
+                        setProvider(val);
+                        saveAiProvider(val);
+                      }}
+                      className={`rounded-lg px-2.5 py-1 text-[11px] font-semibold transition cursor-pointer ${
+                        provider === val
+                          ? "bg-cyan-500/20 text-cyan-300 border border-cyan-400/40"
+                          : "bg-white/5 text-zinc-400 border border-white/10 hover:text-zinc-200"
+                      }`}
+                    >
+                      {label}
+                    </button>
+                  ))}
+                </div>
               </div>
             )}
           </div>

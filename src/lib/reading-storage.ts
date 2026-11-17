@@ -368,3 +368,51 @@ export function saveAiKey(key: string): void {
     // Ignore storage errors
   }
 }
+
+const DEEPSEEK_KEY_STORAGE = "koharu_reader_deepseek_key_v1";
+const AI_PROVIDER_STORAGE = "koharu_reader_ai_provider_v1";
+
+export type AiTagProvider = "auto" | "gemini" | "deepseek";
+
+export function loadDeepSeekKey(): string {
+  if (typeof window === "undefined") return "";
+  try {
+    return localStorage.getItem(DEEPSEEK_KEY_STORAGE) ?? "";
+  } catch {
+    return "";
+  }
+}
+
+export function saveDeepSeekKey(key: string): void {
+  if (typeof window === "undefined") return;
+  try {
+    const clean = key.trim();
+    if (clean) {
+      localStorage.setItem(DEEPSEEK_KEY_STORAGE, clean);
+    } else {
+      localStorage.removeItem(DEEPSEEK_KEY_STORAGE);
+    }
+  } catch {
+    // Ignore storage errors
+  }
+}
+
+export function loadAiProvider(): AiTagProvider {
+  if (typeof window === "undefined") return "auto";
+  try {
+    const val = localStorage.getItem(AI_PROVIDER_STORAGE);
+    if (val === "gemini" || val === "deepseek") return val;
+    return "auto";
+  } catch {
+    return "auto";
+  }
+}
+
+export function saveAiProvider(provider: AiTagProvider): void {
+  if (typeof window === "undefined") return;
+  try {
+    localStorage.setItem(AI_PROVIDER_STORAGE, provider);
+  } catch {
+    // Ignore storage errors
+  }
+}
