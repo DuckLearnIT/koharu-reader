@@ -25,36 +25,38 @@ export function AsciiThemeBackdrop({ theme }: AsciiThemeBackdropProps) {
     let rafId = 0;
     let width = 0;
     let height = 0;
-    const cell = 18;
+    let cachedBgGrad: CanvasGradient | null = null;
+    const cell = 24;
 
     function resize() {
-      if (!canvas) return;
-      const dpr = Math.min(window.devicePixelRatio || 1, 1.5);
+      if (!canvas || !ctx) return;
+      const dpr = Math.min(window.devicePixelRatio || 1, 1.25);
       width = window.innerWidth;
       height = window.innerHeight;
       canvas.width = Math.floor(width * dpr);
       canvas.height = Math.floor(height * dpr);
       canvas.style.width = `${width}px`;
       canvas.style.height = `${height}px`;
-      ctx?.setTransform(dpr, 0, 0, dpr, 0, 0);
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+      const g = ctx.createLinearGradient(0, 0, width, height);
+      if (theme === "lagoon-ascii") {
+        g.addColorStop(0, "#051923");
+        g.addColorStop(0.5, "#072836");
+        g.addColorStop(1, "#04121b");
+      } else {
+        g.addColorStop(0, "#0d0814");
+        g.addColorStop(0.55, "#150b1e");
+        g.addColorStop(1, "#08060c");
+      }
+      cachedBgGrad = g;
     }
 
     function drawFrame(tSec: number) {
       if (!ctx || width <= 0 || height <= 0) return;
 
-      if (theme === "lagoon-ascii") {
-        const bgGrad = ctx.createLinearGradient(0, 0, width, height);
-        bgGrad.addColorStop(0, "#051923");
-        bgGrad.addColorStop(0.5, "#072836");
-        bgGrad.addColorStop(1, "#04121b");
-        ctx.fillStyle = bgGrad;
-        ctx.fillRect(0, 0, width, height);
-      } else {
-        const bgGrad = ctx.createLinearGradient(0, 0, width, height);
-        bgGrad.addColorStop(0, "#0d0814");
-        bgGrad.addColorStop(0.55, "#150b1e");
-        bgGrad.addColorStop(1, "#08060c");
-        ctx.fillStyle = bgGrad;
+      if (cachedBgGrad) {
+        ctx.fillStyle = cachedBgGrad;
         ctx.fillRect(0, 0, width, height);
       }
 
@@ -64,10 +66,18 @@ export function AsciiThemeBackdrop({ theme }: AsciiThemeBackdropProps) {
       ctx.textAlign = "center";
       ctx.textBaseline = "middle";
 
+      const lagoonHi = ["rgba(103,232,249,0.22)", "rgba(103,232,249,0.34)"];
+      const lagoonLo = ["rgba(34,211,238,0.14)", "rgba(34,211,238,0.24)"];
+      const sakuraHi = ["rgba(251,113,133,0.24)", "rgba(251,113,133,0.36)"];
+      const sakuraLo = ["rgba(244,114,182,0.15)", "rgba(244,114,182,0.25)"];
+
       for (let r = 0; r < rows; r += 1) {
         for (let c = 0; c < cols; c += 1) {
           const nx = c / Math.max(1, cols);
           const ny = r / Math.max(1, rows);
+          const edgeFactor = Math.abs(nx - 0.5) * 2;
+          // Skip dense text in central reading column so cards & canvas compositing stay ultra-light
+          if (edgeFactor < 0.18 && (r + c) % 2 === 0) continue;
 
           if (theme === "lagoon-ascii") {
             const wave =
@@ -76,8 +86,6 @@ export function AsciiThemeBackdrop({ theme }: AsciiThemeBackdropProps) {
             const reefPatch =
               Math.sin(c * 0.19 - r * 0.14 + 1.3) * Math.cos(r * 0.21 + 0.7);
 
-            // Accent coral/amber mosaic clusters on flanks, keeping center darker for text legibility
-            const edgeFactor = Math.abs(nx - 0.5) * 2;
             if (reefPatch > 0.72 && edgeFactor > 0.35) {
               ctx.fillStyle =
                 reefPatch > 0.84
@@ -98,33 +106,25 @@ export function AsciiThemeBackdrop({ theme }: AsciiThemeBackdropProps) {
             const glyph = LAGOON_GLYPHS[glyphIdx];
             if (glyph === " ") continue;
 
-            const alpha = (0.14 + level * 0.24) * (0.65 + edgeFactor * 0.35);
-            ctx.fillStyle =
-              level > 0.72
-                ? `rgba(103, 232, 249, ${alpha.toFixed(3)})`
-                : `rgba(34, 211, 238, ${alpha.toFixed(3)})`;
+            const bucket = edgeFactor > 0.55 ? 1 : 0;
+            ctx.fillStyle = level > 0.72 ? lagoonHi[bucket] : lagoonLo[bucket];
             ctx.fillText(glyph, c * cell + cell / 2, r * cell + cell / 2);
           } else {
-            // Sakura ASCII night drift
             const driftX = c - tSec * 1.6 + Math.sin(r * 0.35 + tSec * 0.6) * 1.2;
             const driftY = r - tSec * 2.2;
             const petal =
               Math.sin(driftX * 0.42 + 0.5) * Math.cos(driftY * 0.38 - 0.3);
-            if (petal < 0.38) continue;
+            if (petal < 0.42) continue;
 
             const gIdx = Math.min(
               SAKURA_GLYPHS.length - 1,
-              Math.floor(((petal - 0.38) / 0.62) * SAKURA_GLYPHS.length)
+              Math.floor(((petal - 0.42) / 0.58) * SAKURA_GLYPHS.length)
             );
             const glyph = SAKURA_GLYPHS[gIdx];
             if (glyph === " ") continue;
 
-            const edgeFactor = Math.abs(nx - 0.5) * 2;
-            const alpha = (0.16 + petal * 0.28) * (0.55 + edgeFactor * 0.45);
-            ctx.fillStyle =
-              petal > 0.78
-                ? `rgba(251, 113, 133, ${alpha.toFixed(3)})`
-                : `rgba(244, 114, 182, ${(alpha * 0.8).toFixed(3)})`;
+            const bucket = edgeFactor > 0.55 ? 1 : 0;
+            ctx.fillStyle = petal > 0.78 ? sakuraHi[bucket] : sakuraLo[bucket];
             if (ny < 0.96) {
               ctx.fillText(glyph, c * cell + cell / 2, r * cell + cell / 2);
             }
@@ -138,7 +138,7 @@ export function AsciiThemeBackdrop({ theme }: AsciiThemeBackdropProps) {
 
     function tick(now: number) {
       if (document.hidden || reducedMotion) return;
-      if (now - lastDraw >= 33) {
+      if (now - lastDraw >= 75) {
         lastDraw = now;
         drawFrame(now / 1000);
       }
@@ -187,10 +187,11 @@ export function AsciiThemeBackdrop({ theme }: AsciiThemeBackdropProps) {
       <div
         aria-hidden="true"
         className="pointer-events-none fixed inset-0 z-0 overflow-hidden bg-[#07070b]"
-      >
-        <div className="absolute -top-40 left-1/2 h-[420px] w-[720px] -translate-x-1/2 rounded-full bg-rose-600/12 blur-[120px]" />
-        <div className="absolute top-1/3 -right-32 h-[320px] w-[360px] rounded-full bg-indigo-600/10 blur-[110px]" />
-      </div>
+        style={{
+          backgroundImage:
+            "radial-gradient(650px 360px at 50% -60px, rgba(225, 29, 72, 0.14), transparent 70%), radial-gradient(420px 360px at 96% 42%, rgba(79, 70, 229, 0.11), transparent 70%)",
+        }}
+      />
     );
   }
 

@@ -111,9 +111,19 @@ export function VerticalReader({
   const prefetchedNextRef = useRef<string | null>(null);
   const restoredScrollRef = useRef(false);
   const lastScrollYRef = useRef(0);
+  const showHudRef = useRef(showHud);
+  const latestPageRef = useRef(currentPage);
   const lastPagedModeRef = useRef<"paged-ltr" | "paged-rtl">("paged-ltr");
   const touchStartRef = useRef<{ x: number; y: number } | null>(null);
   const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    showHudRef.current = showHud;
+  }, [showHud]);
+
+  useEffect(() => {
+    latestPageRef.current = currentPage;
+  }, [currentPage]);
 
   const showToast = useCallback((msg: string, ms = 2400) => {
     setToastText(msg);
@@ -223,10 +233,10 @@ export function VerticalReader({
     return () => observer.disconnect();
   }, [isPaged, pages]);
 
-  // Persist reading progress whenever currentPage updates
+  // Persist reading progress with 350ms debounce + flush on unmount to avoid main-thread scroll hitches
   useEffect(() => {
     if (pages.length === 0) return;
-    saveReadingProgress({
+    const payload = {
       comicId: comic.id,
       comicTitle: comic.title,
       coverUrl: comic.coverUrl,
@@ -235,8 +245,13 @@ export function VerticalReader({
       pageIndex: currentPage,
       totalPages: pages.length,
       scrollRatio: (currentPage + 1) / pages.length,
-      updatedAt: Date.now(),
-    });
+    };
+    const timer = setTimeout(() => {
+      saveReadingProgress({ ...payload, updatedAt: Date.now() });
+    }, 350);
+    return () => {
+      clearTimeout(timer);
+    };
   }, [
     chapter.id,
     chapter.name,
@@ -247,26 +262,58 @@ export function VerticalReader({
     pages.length,
   ]);
 
-  // Smart auto-hide HUD on scroll down & reveal on deliberate scroll-up or near chapter end
+  useEffect(() => {
+    return () => {
+      if (pages.length === 0) return;
+      saveReadingProgress({
+        comicId: comic.id,
+        comicTitle: comic.title,
+        coverUrl: comic.coverUrl,
+        chapterId: chapter.id,
+        chapterName: chapter.name,
+        pageIndex: latestPageRef.current,
+        totalPages: pages.length,
+        scrollRatio: (latestPageRef.current + 1) / pages.length,
+        updatedAt: Date.now(),
+      });
+    };
+  }, [chapter.id, chapter.name, comic.coverUrl, comic.id, comic.title, pages.length]);
+
+  // Smart rAF-throttled auto-hide HUD on scroll down & reveal on deliberate scroll-up or near chapter end
   useEffect(() => {
     if (isPaged) return;
-    function onScroll() {
+    let rafPending = 0;
+    function processScroll() {
+      rafPending = 0;
       const y = window.scrollY;
       const delta = y - lastScrollYRef.current;
-      const docHeight = document.documentElement.scrollHeight;
-      if (delta > 40 && y > 120) {
-        setShowHud(false);
-        setShowSettings(false);
-      } else if (
-        delta < -50 ||
-        y + window.innerHeight >= docHeight - 140
-      ) {
-        setShowHud(true);
-      }
       lastScrollYRef.current = y;
+      if (delta > 40 && y > 120) {
+        if (showHudRef.current) {
+          setShowHud(false);
+          setShowSettings(false);
+        }
+      } else if (delta < -50) {
+        if (!showHudRef.current) {
+          setShowHud(true);
+        }
+      } else {
+        const docHeight = document.documentElement.scrollHeight;
+        if (y + window.innerHeight >= docHeight - 140 && !showHudRef.current) {
+          setShowHud(true);
+        }
+      }
+    }
+    function onScroll() {
+      if (!rafPending) {
+        rafPending = window.requestAnimationFrame(processScroll);
+      }
     }
     window.addEventListener("scroll", onScroll, { passive: true });
-    return () => window.removeEventListener("scroll", onScroll);
+    return () => {
+      if (rafPending) window.cancelAnimationFrame(rafPending);
+      window.removeEventListener("scroll", onScroll);
+    };
   }, [isPaged]);
 
   // Smooth Auto-Scroll loop in Vertical mode
@@ -808,7 +855,7 @@ export function VerticalReader({
                       pageRefs.current[idx] = el;
                     }}
                     data-page-idx={idx}
-                    className="relative w-full bg-zinc-950"
+                    className="kr-page-vis relative w-full bg-zinc-950"
                     style={
                       hasRatio && !isLoaded
                         ? { aspectRatio: `${page.width} / ${page.height}` }
@@ -824,7 +871,7 @@ export function VerticalReader({
                               e.stopPropagation();
                               retryPageImage(idx);
                             }}
-                            className="z-10 flex items-center gap-1.5 rounded-xl border border-white/15 bg-zinc-900/90 px-3.5 py-2 text-xs font-semibold text-zinc-200 cursor-pointer backdrop-blur-md"
+                            className="z-10 flex items-center gap-1.5 rounded-xl border border-white/15 bg-zinc-900/95 px-3.5 py-2 text-xs font-semibold text-zinc-200 cursor-pointer"
                           >
                             <RotateCcw
                               className="h-3.5 w-3.5 text-rose-400"
@@ -833,7 +880,7 @@ export function VerticalReader({
                             <span>Thử lại trang {idx + 1}</span>
                           </button>
                         ) : (
-                          <span className="rounded-full bg-black/65 border border-white/10 px-3.5 py-1 text-xs font-mono font-medium text-zinc-300 backdrop-blur-md">
+                          <span className="rounded-full bg-black/80 border border-white/10 px-3.5 py-1 text-xs font-mono font-medium text-zinc-300">
                             Trang {idx + 1}
                           </span>
                         )}

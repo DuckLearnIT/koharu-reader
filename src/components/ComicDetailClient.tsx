@@ -175,9 +175,10 @@ export function ComicDetailClient({ comic }: ComicDetailClientProps) {
               <img
                 src={comic.coverUrl}
                 alt=""
-                className="h-full w-full scale-125 object-cover opacity-30 blur-3xl"
+                decoding="async"
+                className="h-full w-full scale-110 object-cover opacity-20"
               />
-              <div className="absolute inset-0 bg-gradient-to-b from-[#090b10]/70 via-[#090b10]/82 to-[#090b10]/95" />
+              <div className="absolute inset-0 bg-gradient-to-b from-[#090b10]/75 via-[#090b10]/88 to-[#090b10]/96" />
             </div>
           )}
 
@@ -187,6 +188,7 @@ export function ComicDetailClient({ comic }: ComicDetailClientProps) {
                 <img
                   src={comic.coverUrl}
                   alt={comic.title}
+                  decoding="async"
                   className="h-full w-full object-cover"
                 />
               ) : (

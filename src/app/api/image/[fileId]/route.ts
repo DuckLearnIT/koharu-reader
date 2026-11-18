@@ -19,12 +19,6 @@ export async function GET(
 
   try {
     const drive = getDriveClient();
-    const meta = await drive.files.get({
-      fileId,
-      fields: "mimeType, name, size",
-      supportsAllDrives: true,
-    });
-
     const mediaRes = await drive.files.get(
       { fileId, alt: "media", supportsAllDrives: true },
       { responseType: "stream" }
@@ -33,10 +27,14 @@ export async function GET(
     const nodeStream = mediaRes.data as unknown as Readable;
     const webStream = Readable.toWeb(nodeStream) as ReadableStream<Uint8Array>;
 
+    const rawHeaders = mediaRes.headers as Record<string, string | undefined>;
+    const contentType = rawHeaders?.["content-type"] || "image/webp";
+    const contentLength = rawHeaders?.["content-length"];
+
     const headers = new Headers();
-    headers.set("Content-Type", meta.data.mimeType || "image/webp");
-    if (meta.data.size) {
-      headers.set("Content-Length", String(meta.data.size));
+    headers.set("Content-Type", contentType);
+    if (contentLength) {
+      headers.set("Content-Length", String(contentLength));
     }
     headers.set("Cache-Control", "public, max-age=31536000, immutable");
     headers.set("X-Content-Type-Options", "nosniff");

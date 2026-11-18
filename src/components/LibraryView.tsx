@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState, useSyncExternalStore } from "react";
+import { useDeferredValue, useMemo, useState, useSyncExternalStore } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
@@ -88,6 +88,7 @@ export function LibraryView({
 }: LibraryViewProps) {
   const router = useRouter();
   const [query, setQuery] = useState("");
+  const deferredQuery = useDeferredValue(query);
   const [filter, setFilter] = useState<FilterMode>("all");
   const [tagFilter, setTagFilter] = useState<ActiveTagFilter | null>(() =>
     parseInitialTag(initialTag)
@@ -179,7 +180,7 @@ export function LibraryView({
   }, [comics, resolvedMetaById]);
 
   const filteredComics = useMemo(() => {
-    const q = query.trim().toLowerCase();
+    const q = deferredQuery.trim().toLowerCase();
     const list = comics.filter((c) => {
       const m = resolvedMetaById[c.id];
       const readSetLen = readChaptersMap[c.id]?.length ?? 0;
@@ -229,10 +230,10 @@ export function LibraryView({
     return list;
   }, [
     comics,
+    deferredQuery,
     favoritesMap,
     filter,
     progressMap,
-    query,
     readChaptersMap,
     resolvedMetaById,
     sortMode,
@@ -604,15 +605,16 @@ export function LibraryView({
                 <div
                   className={`relative overflow-hidden rounded-3xl border shadow-2xl ${glassCard}`}
                 >
-                  {/* Ambient blurred backdrop from the comic cover */}
+                  {/* Subtle ambient cover tint without expensive blur-2xl */}
                   {featured.coverUrl && (
                     <div aria-hidden="true" className="pointer-events-none absolute inset-0 overflow-hidden">
                       <img
                         src={featured.coverUrl}
                         alt=""
-                        className="h-full w-full scale-125 object-cover opacity-30 blur-2xl"
+                        decoding="async"
+                        className="h-full w-full scale-110 object-cover opacity-20"
                       />
-                      <div className="absolute inset-0 bg-gradient-to-r from-[#090b10]/92 via-[#090b10]/80 to-[#090b10]/60" />
+                      <div className="absolute inset-0 bg-gradient-to-r from-[#090b10]/95 via-[#090b10]/85 to-[#090b10]/65" />
                     </div>
                   )}
 
@@ -702,19 +704,21 @@ export function LibraryView({
                   return (
                     <div
                       key={item.comicId}
-                      className={`relative flex w-64 shrink-0 items-center rounded-2xl border overflow-hidden backdrop-blur-md ${glassCard}`}
+                      className={`relative flex w-64 shrink-0 items-center rounded-2xl border overflow-hidden ${glassCard}`}
                     >
                       <Link
                         href={`/read/${encodeURIComponent(item.comicId)}/${encodeURIComponent(
                           item.chapterId
                         )}`}
-                        className="flex min-w-0 flex-1 items-center gap-3 p-2.5 pr-9 active:scale-[0.98] transition"
+                        prefetch={false}
+                        className="flex min-w-0 flex-1 items-center gap-3 p-2.5 pr-9 active:scale-[0.98] transition-transform"
                       >
                         <div className="h-14 w-10.5 shrink-0 overflow-hidden rounded-lg bg-zinc-900">
                           {item.coverUrl ? (
                             <img
                               src={item.coverUrl}
                               alt={item.comicTitle}
+                              decoding="async"
                               className="h-full w-full object-cover"
                               loading="lazy"
                             />
@@ -868,7 +872,8 @@ export function LibraryView({
                   <Link
                     key={comic.id}
                     href={`/comic/${encodeURIComponent(comic.id)}`}
-                    className={`group flex flex-col overflow-hidden rounded-2xl border backdrop-blur-md transition duration-200 hover:-translate-y-0.5 hover:border-white/25 active:scale-[0.98] ${glassCard}`}
+                    prefetch={false}
+                    className={`kr-card-vis group flex flex-col overflow-hidden rounded-2xl border transition-[transform,border-color] duration-150 hover:-translate-y-0.5 hover:border-white/25 active:scale-[0.98] ${glassCard}`}
                   >
                     <div className="relative aspect-[3/4] w-full overflow-hidden bg-zinc-900">
                       {comic.coverUrl ? (
@@ -876,7 +881,8 @@ export function LibraryView({
                           src={comic.coverUrl}
                           alt={comic.title}
                           loading="lazy"
-                          className="h-full w-full object-cover transition duration-300 group-hover:scale-[1.04]"
+                          decoding="async"
+                          className="h-full w-full object-cover transition-transform duration-200 group-hover:scale-[1.03]"
                         />
                       ) : (
                         <div className="flex h-full w-full items-center justify-center text-zinc-700">
@@ -895,10 +901,10 @@ export function LibraryView({
                         aria-label={
                           isFav ? `Bỏ yêu thích ${comic.title}` : `Yêu thích ${comic.title}`
                         }
-                        className={`absolute left-2 top-2 flex h-9 w-9 items-center justify-center rounded-full backdrop-blur-md transition cursor-pointer ${
+                        className={`absolute left-2 top-2 flex h-9 w-9 items-center justify-center rounded-full transition-colors cursor-pointer ${
                           isFav
                             ? "bg-rose-600 text-white shadow-md"
-                            : "bg-black/45 text-zinc-200 hover:bg-black/75"
+                            : "bg-black/70 text-zinc-200 hover:bg-black/90"
                         }`}
                       >
                         <Heart
@@ -907,7 +913,7 @@ export function LibraryView({
                         />
                       </button>
 
-                      <span className="absolute right-2 top-2 rounded-lg bg-black/65 px-2 py-0.5 text-[11px] font-semibold text-zinc-100 backdrop-blur-md border border-white/10">
+                      <span className="absolute right-2 top-2 rounded-lg bg-black/75 px-2 py-0.5 text-[11px] font-semibold text-zinc-100 border border-white/10">
                         {comic.isOneshot ? "Oneshot" : `${comic.chapterCount} chap`}
                       </span>
 

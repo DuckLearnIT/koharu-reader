@@ -463,7 +463,7 @@ const getCachedLibrary = unstable_cache(
   fetchLibraryFromDrive,
   ["koharu-drive-library"],
   {
-    revalidate: 45,
+    revalidate: 180,
     tags: ["drive-library"],
   }
 );
@@ -508,7 +508,7 @@ export const getChapterPages = unstable_cache(
   fetchChapterPagesFromDrive,
   ["koharu-drive-chapter-pages"],
   {
-    revalidate: 60,
+    revalidate: 300,
     tags: ["drive-library"],
   }
 );
