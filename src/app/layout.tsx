@@ -13,8 +13,9 @@ const jetbrainsMono = JetBrains_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "Koharu Reader",
-  description: "Đọc truyện lướt dọc & bấm trang tối ưu cho iPhone 11, tự động đồng bộ Google Drive",
+  title: "Koharu Reader — Đọc truyện tranh Tiếng Việt & Google Drive",
+  description:
+    "Thư viện truyện tranh cá nhân phong cách MimiHentai, đồng bộ Google Drive & lọc AI Tag thông minh.",
   appleWebApp: {
     capable: true,
     statusBarStyle: "black-translucent",
@@ -31,7 +32,7 @@ export const viewport: Viewport = {
   initialScale: 1,
   maximumScale: 3,
   viewportFit: "cover",
-  themeColor: "#07070b",
+  themeColor: "#09090b",
 };
 
 export default function RootLayout({
@@ -41,7 +42,7 @@ export default function RootLayout({
 }>) {
   return (
     <html lang="vi" className={`${inter.variable} ${jetbrainsMono.variable} dark h-full`}>
-      <body className="min-h-full bg-[#07070b] text-zinc-100 antialiased selection:bg-rose-500/30">
+      <body className="min-h-full bg-[#09090b] text-zinc-100 antialiased selection:bg-[#ff79c6]/30 selection:text-white">
         {children}
       </body>
     </html>

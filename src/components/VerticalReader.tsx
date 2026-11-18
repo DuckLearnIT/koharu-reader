@@ -575,8 +575,15 @@ export function VerticalReader({
   const progressPct =
     pages.length > 0 ? Math.round(((currentPage + 1) / pages.length) * 100) : 0;
 
+  const readerBgCls =
+    prefs.readerBg === "zinc"
+      ? "bg-[#09090b]"
+      : prefs.readerBg === "sepia"
+        ? "bg-[#14100c]"
+        : "bg-[#000000]";
+
   return (
-    <div className="min-h-screen bg-[#050507] text-zinc-100">
+    <div className={`min-h-screen ${readerBgCls} text-zinc-100 transition-colors duration-200`}>
       {/* Hairline Reading Progress Strip */}
       {pages.length > 0 && (
         <div
@@ -584,7 +591,7 @@ export function VerticalReader({
           className="pointer-events-none fixed inset-x-0 top-0 z-40 h-[2px] bg-white/5"
         >
           <div
-            className="h-full bg-rose-500 transition-[width] duration-150"
+            className="h-full bg-[#ff79c6] transition-[width] duration-150"
             style={{ width: `${progressPct}%` }}
           />
         </div>

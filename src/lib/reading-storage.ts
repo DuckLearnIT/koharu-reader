@@ -12,6 +12,7 @@ const STORAGE_EVENT = "koharu-reader-storage-change";
 export type ReadingMode = "vertical" | "paged-ltr" | "paged-rtl";
 export type PageFitMode = "screen" | "width";
 export type UiTheme = "obsidian" | "lagoon-ascii" | "sakura-ascii";
+export type ReaderBg = "black" | "zinc" | "sepia";
 
 export interface ReaderPrefs {
   readingMode: ReadingMode;
@@ -20,9 +21,22 @@ export interface ReaderPrefs {
   pageFit: PageFitMode;
   brightness: 100 | 85 | 70 | 55;
   warmTint: 0 | 15 | 30;
+  readerBg?: ReaderBg;
   showPageBadge: boolean;
   autoScrollSpeed: 1 | 2 | 3;
 }
+
+export interface UserAlbum {
+  id: string;
+  name: string;
+  description: string;
+  comicIds: string[];
+  createdAt: number;
+  updatedAt: number;
+}
+
+export const REACTION_EMOJIS = ["👍", "❤️", "🔥", "🥵", "💎"] as const;
+export type ReactionEmoji = (typeof REACTION_EMOJIS)[number];
 
 export const DEFAULT_PREFS: ReaderPrefs = {
   readingMode: "vertical",
@@ -31,6 +45,7 @@ export const DEFAULT_PREFS: ReaderPrefs = {
   pageFit: "screen",
   brightness: 100,
   warmTint: 0,
+  readerBg: "black",
   showPageBadge: true,
   autoScrollSpeed: 1,
 };
@@ -39,6 +54,9 @@ export const EMPTY_PROGRESS: Record<string, ReadingProgress> = {};
 export const EMPTY_READ_CHAPS: Record<string, string[]> = {};
 export const EMPTY_FAVORITES: Record<string, boolean> = {};
 export const EMPTY_COMIC_META: Record<string, ComicTagMeta> = {};
+export const EMPTY_ALBUMS: UserAlbum[] = [];
+export const EMPTY_REACTIONS: Record<string, Record<string, number>> = {};
+export const EMPTY_MY_REACTIONS: Record<string, string[]> = {};
 export const DEFAULT_UI_THEME: UiTheme = "obsidian";
 
 let cachedProgressRaw: string | null = null;
@@ -453,6 +471,183 @@ export function saveAiModel(model: string): void {
     } else {
       localStorage.removeItem(AI_MODEL_STORAGE);
     }
+  } catch {
+    // Ignore storage errors
+  }
+}
+
+const ALBUMS_KEY = "koharu_reader_albums_v1";
+const REACTIONS_KEY = "koharu_reader_reactions_v1";
+const MY_REACTIONS_KEY = "koharu_reader_my_reactions_v1";
+
+let cachedAlbumsRaw: string | null = null;
+let cachedAlbumsVal: UserAlbum[] = EMPTY_ALBUMS;
+
+let cachedReactionsRaw: string | null = null;
+let cachedReactionsVal: Record<string, Record<string, number>> = EMPTY_REACTIONS;
+
+let cachedMyRxRaw: string | null = null;
+let cachedMyRxVal: Record<string, string[]> = EMPTY_MY_REACTIONS;
+
+export function loadAlbums(): UserAlbum[] {
+  if (typeof window === "undefined") return EMPTY_ALBUMS;
+  try {
+    const raw = localStorage.getItem(ALBUMS_KEY);
+    if (raw === cachedAlbumsRaw) return cachedAlbumsVal;
+    cachedAlbumsRaw = raw;
+    cachedAlbumsVal = raw ? (JSON.parse(raw) as UserAlbum[]) : EMPTY_ALBUMS;
+    return cachedAlbumsVal;
+  } catch {
+    return EMPTY_ALBUMS;
+  }
+}
+
+function writeAlbums(next: UserAlbum[]): void {
+  const nextRaw = JSON.stringify(next);
+  cachedAlbumsRaw = nextRaw;
+  cachedAlbumsVal = next;
+  localStorage.setItem(ALBUMS_KEY, nextRaw);
+  notifyStorageChange();
+}
+
+export function createAlbum(
+  name: string,
+  description = "",
+  initialComicId?: string
+): UserAlbum {
+  const now = Date.now();
+  const album: UserAlbum = {
+    id: `alb_${now}_${Math.random().toString(36).slice(2, 7)}`,
+    name: name.trim() || "Album mới",
+    description: description.trim(),
+    comicIds: initialComicId ? [initialComicId] : [],
+    createdAt: now,
+    updatedAt: now,
+  };
+  if (typeof window !== "undefined") {
+    try {
+      writeAlbums([album, ...loadAlbums()]);
+    } catch {
+      // Ignore storage errors
+    }
+  }
+  return album;
+}
+
+export function renameAlbum(albumId: string, name: string, description?: string): void {
+  if (typeof window === "undefined") return;
+  try {
+    const next = loadAlbums().map((a) =>
+      a.id === albumId
+        ? {
+            ...a,
+            name: name.trim() || a.name,
+            description: description !== undefined ? description.trim() : a.description,
+            updatedAt: Date.now(),
+          }
+        : a
+    );
+    writeAlbums(next);
+  } catch {
+    // Ignore storage errors
+  }
+}
+
+export function deleteAlbum(albumId: string): void {
+  if (typeof window === "undefined") return;
+  try {
+    writeAlbums(loadAlbums().filter((a) => a.id !== albumId));
+  } catch {
+    // Ignore storage errors
+  }
+}
+
+export function toggleComicInAlbum(albumId: string, comicId: string): boolean {
+  if (typeof window === "undefined") return false;
+  try {
+    let added = false;
+    const next = loadAlbums().map((a) => {
+      if (a.id !== albumId) return a;
+      const exists = a.comicIds.includes(comicId);
+      added = !exists;
+      return {
+        ...a,
+        comicIds: exists
+          ? a.comicIds.filter((id) => id !== comicId)
+          : [comicId, ...a.comicIds],
+        updatedAt: Date.now(),
+      };
+    });
+    writeAlbums(next);
+    return added;
+  } catch {
+    return false;
+  }
+}
+
+export function loadReactions(): Record<string, Record<string, number>> {
+  if (typeof window === "undefined") return EMPTY_REACTIONS;
+  try {
+    const raw = localStorage.getItem(REACTIONS_KEY);
+    if (raw === cachedReactionsRaw) return cachedReactionsVal;
+    cachedReactionsRaw = raw;
+    cachedReactionsVal = raw
+      ? (JSON.parse(raw) as Record<string, Record<string, number>>)
+      : EMPTY_REACTIONS;
+    return cachedReactionsVal;
+  } catch {
+    return EMPTY_REACTIONS;
+  }
+}
+
+export function loadMyReactions(): Record<string, string[]> {
+  if (typeof window === "undefined") return EMPTY_MY_REACTIONS;
+  try {
+    const raw = localStorage.getItem(MY_REACTIONS_KEY);
+    if (raw === cachedMyRxRaw) return cachedMyRxVal;
+    cachedMyRxRaw = raw;
+    cachedMyRxVal = raw
+      ? (JSON.parse(raw) as Record<string, string[]>)
+      : EMPTY_MY_REACTIONS;
+    return cachedMyRxVal;
+  } catch {
+    return EMPTY_MY_REACTIONS;
+  }
+}
+
+export function toggleReaction(targetId: string, emoji: string): void {
+  if (typeof window === "undefined") return;
+  try {
+    const rx = { ...loadReactions() };
+    const my = { ...loadMyReactions() };
+    const mine = new Set(my[targetId] ?? []);
+    const counts = { ...(rx[targetId] ?? {}) };
+    if (mine.has(emoji)) {
+      mine.delete(emoji);
+      const nextCount = Math.max(0, (counts[emoji] ?? 1) - 1);
+      if (nextCount > 0) {
+        counts[emoji] = nextCount;
+      } else {
+        delete counts[emoji];
+      }
+    } else {
+      mine.add(emoji);
+      counts[emoji] = (counts[emoji] ?? 0) + 1;
+    }
+    rx[targetId] = counts;
+    my[targetId] = Array.from(mine);
+
+    const rxRaw = JSON.stringify(rx);
+    cachedReactionsRaw = rxRaw;
+    cachedReactionsVal = rx;
+    localStorage.setItem(REACTIONS_KEY, rxRaw);
+
+    const myRaw = JSON.stringify(my);
+    cachedMyRxRaw = myRaw;
+    cachedMyRxVal = my;
+    localStorage.setItem(MY_REACTIONS_KEY, myRaw);
+
+    notifyStorageChange();
   } catch {
     // Ignore storage errors
   }

@@ -384,16 +384,16 @@ export function SettingsSheet({ prefs, onChange, onClose }: SettingsSheetProps) 
                     onClick={() => onChange({ ...prefs, readingMode: opt.value })}
                     className={`flex flex-col items-center justify-center gap-1 rounded-xl border p-2.5 text-center transition cursor-pointer ${
                       active
-                        ? "border-rose-500 bg-rose-600/20 text-white"
+                        ? "border-[#ff79c6] bg-[#ff79c6]/15 text-white"
                         : "border-zinc-800 bg-zinc-900 text-zinc-300 hover:border-zinc-700"
                     }`}
                   >
                     {opt.icon === "vertical" ? (
-                      <GalleryVerticalEnd className="h-4 w-4 text-rose-400" aria-hidden="true" />
+                      <GalleryVerticalEnd className="h-4 w-4 text-[#ff79c6]" aria-hidden="true" />
                     ) : opt.icon === "ltr" ? (
-                      <BookOpen className="h-4 w-4 text-rose-400" aria-hidden="true" />
+                      <BookOpen className="h-4 w-4 text-[#ff79c6]" aria-hidden="true" />
                     ) : (
-                      <Columns2 className="h-4 w-4 text-rose-400" aria-hidden="true" />
+                      <Columns2 className="h-4 w-4 text-[#ff79c6]" aria-hidden="true" />
                     )}
                     <span className="text-xs font-semibold leading-tight">{opt.label}</span>
                     <span className="text-[10px] text-zinc-400">{opt.sub}</span>
@@ -567,6 +567,33 @@ export function SettingsSheet({ prefs, onChange, onClose }: SettingsSheetProps) 
             </div>
           </div>
 
+          {/* Reader Background Color (MimiHentai style) */}
+          <div className="space-y-2">
+            <p className="text-xs font-medium text-zinc-400">Màu nền khi đọc</p>
+            <div className="grid grid-cols-3 gap-2">
+              {(
+                [
+                  { value: "black", label: "Đen thuần (#000)" },
+                  { value: "zinc", label: "Zinc Tối" },
+                  { value: "sepia", label: "Sepia dịu mắt" },
+                ] as const
+              ).map((opt) => (
+                <button
+                  key={opt.value}
+                  type="button"
+                  onClick={() => onChange({ ...prefs, readerBg: opt.value })}
+                  className={`h-10 rounded-xl text-xs font-semibold transition cursor-pointer ${
+                    (prefs.readerBg ?? "black") === opt.value
+                      ? "bg-[#ff79c6] text-zinc-950 font-bold"
+                      : "border border-zinc-800 bg-zinc-900 text-zinc-300"
+                  }`}
+                >
+                  {opt.label}
+                </button>
+              ))}
+            </div>
+          </div>
+
           {/* Floating Corner Page Badge Toggle */}
           <div className="flex items-center justify-between rounded-xl border border-zinc-800 bg-zinc-900/70 px-3.5 py-2.5">
             <div>
@@ -585,7 +612,7 @@ export function SettingsSheet({ prefs, onChange, onClose }: SettingsSheetProps) 
                 onChange({ ...prefs, showPageBadge: !prefs.showPageBadge })
               }
               className={`relative h-6 w-11 shrink-0 rounded-full transition cursor-pointer ${
-                prefs.showPageBadge ? "bg-rose-600" : "bg-zinc-700"
+                prefs.showPageBadge ? "bg-[#ff79c6]" : "bg-zinc-700"
               }`}
             >
               <span
