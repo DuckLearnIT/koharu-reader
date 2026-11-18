@@ -731,6 +731,7 @@ export function VerticalReader({
           }}
           onTouchStart={handlePagedTouchStart}
           onTouchEnd={handlePagedTouchEnd}
+          style={{ paddingTop: "max(16px, env(safe-area-inset-top, 16px))" }}
           className="relative mx-auto flex min-h-[100dvh] w-full max-w-5xl items-center justify-center select-none cursor-pointer overflow-auto"
         >
           {pages.length === 0 || !activePage ? (
@@ -746,8 +747,8 @@ export function VerticalReader({
             <div
               className={`relative flex w-full items-center justify-center ${
                 prefs.pageFit === "screen" && !zoomed
-                  ? "h-[100dvh] px-0 sm:px-3"
-                  : "min-h-[100dvh] py-2"
+                  ? "h-[calc(100dvh-max(24px,env(safe-area-inset-top,20px)))] px-0 sm:px-3"
+                  : "min-h-[100dvh] py-4"
               }`}
             >
               {!loadedMap[currentPage] && (
@@ -786,7 +787,7 @@ export function VerticalReader({
                     zoomed
                       ? "w-[175%] max-w-none cursor-zoom-out"
                       : prefs.pageFit === "screen"
-                        ? "max-h-[100dvh] max-w-full w-auto h-auto object-contain"
+                        ? "max-h-[calc(100dvh-max(28px,env(safe-area-inset-top,20px)))] max-w-full w-auto h-auto object-contain"
                         : "w-full max-w-3xl h-auto"
                   }`}
                 />
@@ -845,7 +846,14 @@ export function VerticalReader({
               </p>
             </div>
           ) : (
-            <div className="flex flex-col" style={{ gap: `${prefs.pageGap}px` }}>
+            <>
+              {/* Safe top blank spacer before Page 1 so iPhone notch / top HUD never clips page 1 center */}
+              <div
+                aria-hidden="true"
+                className="w-full shrink-0"
+                style={{ height: "max(64px, calc(env(safe-area-inset-top, 24px) + 44px))" }}
+              />
+              <div className="flex flex-col" style={{ gap: `${prefs.pageGap}px` }}>
               {pages.map((page, idx) => {
                 const hasRatio = Boolean(page.width && page.height);
                 const isLoaded = Boolean(loadedMap[idx]);
@@ -909,7 +917,8 @@ export function VerticalReader({
                   </div>
                 );
               })}
-            </div>
+              </div>
+            </>
           )}
 
           {/* End-of-Chapter Footer Navigation */}
