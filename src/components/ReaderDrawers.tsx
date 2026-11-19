@@ -17,7 +17,7 @@ import {
 } from "lucide-react";
 import type { ComicChapter, ComicPage, ComicSeries } from "@/types/comic";
 import type { ReaderPrefs, ReadingMode } from "@/lib/reading-storage";
-import { withThumbWidth } from "@/lib/image-url";
+import { handleCdnImageError, withThumbWidth } from "@/lib/image-url";
 
 interface ChapterDrawerProps {
   comic: ComicSeries;
@@ -293,6 +293,8 @@ export function PageGridDrawer({
                   loading="lazy"
                   decoding="async"
                   fetchPriority="low"
+                  referrerPolicy="no-referrer"
+                  onError={(e) => handleCdnImageError(e, page.url, 260)}
                   className="h-full w-full object-cover"
                 />
                 <span

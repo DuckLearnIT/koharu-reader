@@ -6,7 +6,7 @@ import { useRouter } from "next/navigation";
 import { BookOpen, FolderPlus, Heart, Play } from "lucide-react";
 import type { ComicSeries, ComicTagMeta, ReadingProgress } from "@/types/comic";
 import { resolveComicTitle, splitParodies, toggleFavorite } from "@/lib/reading-storage";
-import { withThumbWidth } from "@/lib/image-url";
+import { handleCdnImageError, withThumbWidth } from "@/lib/image-url";
 
 interface MimiComicCardProps {
   comic: ComicSeries;
@@ -55,10 +55,12 @@ export const MimiComicCard = memo(function MimiComicCard({
         {comic.coverUrl ? (
           <img
             src={withThumbWidth(comic.coverUrl, 440)}
-            alt={comic.title}
+            alt={displayTitle}
             loading={priority ? "eager" : "lazy"}
             fetchPriority={priority ? "high" : "low"}
             decoding="async"
+            referrerPolicy="no-referrer"
+            onError={(e) => handleCdnImageError(e, comic.coverUrl, 440)}
             className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-[1.04]"
           />
         ) : (

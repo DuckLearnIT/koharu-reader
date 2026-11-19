@@ -80,7 +80,7 @@ import {
 } from "@/lib/reading-storage";
 import { AsciiThemeBackdrop } from "@/components/AsciiThemeBackdrop";
 import { MimiComicCard } from "@/components/MimiComicCard";
-import { withThumbWidth } from "@/lib/image-url";
+import { handleCdnImageError, withThumbWidth } from "@/lib/image-url";
 
 const AlbumPickerModal = dynamic(
   () => import("@/components/AlbumPickerModal").then((m) => m.AlbumPickerModal),
@@ -895,6 +895,8 @@ export function LibraryView({
                             alt=""
                             decoding="async"
                             fetchPriority="low"
+                            referrerPolicy="no-referrer"
+                            onError={(e) => handleCdnImageError(e, activeHero.coverUrl, 180)}
                             className="h-full w-full scale-110 object-cover opacity-25 blur-sm"
                           />
                           <div className="absolute inset-0 bg-gradient-to-r from-[#09090b]/95 via-[#09090b]/80 to-[#09090b]/60" />
@@ -913,6 +915,8 @@ export function LibraryView({
                               loading="eager"
                               fetchPriority="high"
                               decoding="async"
+                              referrerPolicy="no-referrer"
+                              onError={(e) => handleCdnImageError(e, activeHero.coverUrl, 640)}
                               className="h-full w-full object-cover"
                             />
                           ) : (
@@ -1079,6 +1083,8 @@ export function LibraryView({
                                     alt={item.comicTitle}
                                     loading="lazy"
                                     decoding="async"
+                                    referrerPolicy="no-referrer"
+                                    onError={(e) => handleCdnImageError(e, item.coverUrl, 260)}
                                     className="h-full w-full object-cover"
                                   />
                                 ) : (
@@ -1198,6 +1204,8 @@ export function LibraryView({
                                   alt={todayPick.title}
                                   loading="lazy"
                                   decoding="async"
+                                  referrerPolicy="no-referrer"
+                                  onError={(e) => handleCdnImageError(e, todayPick.coverUrl, 440)}
                                   className="h-full w-full object-cover"
                                 />
                               )}
@@ -1303,6 +1311,8 @@ export function LibraryView({
                                     alt={comic.title}
                                     loading="lazy"
                                     decoding="async"
+                                    referrerPolicy="no-referrer"
+                                    onError={(e) => handleCdnImageError(e, comic.coverUrl, 260)}
                                     className="h-full w-full object-cover"
                                   />
                                 )}
@@ -1918,6 +1928,8 @@ export function LibraryView({
                                       alt=""
                                       loading="lazy"
                                       decoding="async"
+                                      referrerPolicy="no-referrer"
+                                      onError={(e) => handleCdnImageError(e, src, 260)}
                                       className="h-16 w-12 rounded-lg border border-zinc-950 object-cover shadow"
                                     />
                                   ))
@@ -1990,6 +2002,8 @@ export function LibraryView({
                                   alt={item.comicTitle}
                                   loading="lazy"
                                   decoding="async"
+                                  referrerPolicy="no-referrer"
+                                  onError={(e) => handleCdnImageError(e, item.coverUrl, 260)}
                                   className="h-full w-full object-cover"
                                 />
                               )}

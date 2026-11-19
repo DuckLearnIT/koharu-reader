@@ -50,6 +50,7 @@ import {
   toggleFavorite,
   type ReaderPrefs,
 } from "@/lib/reading-storage";
+import { DIRECT_GOOGLE_CDN_ENABLED, toReaderImageUrl } from "@/lib/image-url";
 const ChapterDrawer = dynamic(
   () => import("@/components/ReaderDrawers").then((m) => m.ChapterDrawer),
   { ssr: false }
@@ -74,6 +75,7 @@ interface ReaderPageItemProps {
   chapterName: string;
   isLoaded: boolean;
   retryCount: number;
+  useProxy: boolean;
   hasFailed: boolean;
   setPageRef: (idx: number, el: HTMLDivElement | null) => void;
   onMarkLoaded: (idx: number) => void;
@@ -88,6 +90,7 @@ const ReaderPageItem = memo(function ReaderPageItem({
   chapterName,
   isLoaded,
   retryCount,
+  useProxy,
   hasFailed,
   setPageRef,
   onMarkLoaded,
@@ -96,10 +99,11 @@ const ReaderPageItem = memo(function ReaderPageItem({
 }: ReaderPageItemProps) {
   const imgRef = useRef<HTMLImageElement | null>(null);
   const hasRatio = Boolean(page.width && page.height);
+  const baseSrc = toReaderImageUrl(page.url, useProxy);
   const src =
     retryCount > 0
-      ? `${page.url}${page.url.includes("?") ? "&" : "?"}r=${retryCount}`
-      : page.url;
+      ? `${baseSrc}${baseSrc.includes("?") ? "&" : "?"}r=${retryCount}`
+      : baseSrc;
 
   useEffect(() => {
     const el = imgRef.current;
@@ -150,6 +154,7 @@ const ReaderPageItem = memo(function ReaderPageItem({
           loading={idx < 3 ? "eager" : "lazy"}
           fetchPriority={idx < 2 ? "high" : idx < 5 ? "auto" : "low"}
           decoding="async"
+          referrerPolicy="no-referrer"
           onLoad={() => onMarkLoaded(idx)}
           onError={() => onImageError(idx)}
           className="block w-full h-auto"
@@ -183,6 +188,7 @@ export function VerticalReader({
   const [currentPage, setCurrentPage] = useState(0);
   const [loadedMap, setLoadedMap] = useState<Record<number, boolean>>({});
   const [errorMap, setErrorMap] = useState<Record<number, number>>({});
+  const [proxyFallbackMap, setProxyFallbackMap] = useState<Record<number, boolean>>({});
   const [failedMap, setFailedMap] = useState<Record<number, boolean>>({});
   const [autoScrolling, setAutoScrolling] = useState(false);
   const [zoomed, setZoomed] = useState(false);
@@ -226,6 +232,7 @@ export function VerticalReader({
   const preloadedCacheRef = useRef<Map<string, HTMLImageElement>>(new Map());
   const inFlightPreloadsRef = useRef<Set<string>>(new Set());
   const retryCountsRef = useRef<Record<number, number>>({});
+  const proxyFallbackRef = useRef<Record<number, boolean>>({});
   const retryTimersRef = useRef<Map<number, ReturnType<typeof setTimeout>>>(new Map());
   const prefetchedNextRef = useRef<string | null>(null);
   const restoredScrollRef = useRef(false);
@@ -317,11 +324,13 @@ export function VerticalReader({
 
     let cancelled = false;
     const queue = order.filter((idx) => {
-      const url = pages[idx]?.url;
+      const rawUrl = pages[idx]?.url;
+      if (!rawUrl) return false;
+      const targetUrl = toReaderImageUrl(rawUrl, Boolean(proxyFallbackRef.current[idx]));
       return (
-        Boolean(url) &&
-        !preloadedCacheRef.current.has(url) &&
-        !inFlightPreloadsRef.current.has(url)
+        Boolean(targetUrl) &&
+        !preloadedCacheRef.current.has(targetUrl) &&
+        !inFlightPreloadsRef.current.has(targetUrl)
       );
     });
 
@@ -332,7 +341,10 @@ export function VerticalReader({
         queue.length > 0
       ) {
         const idx = queue.shift()!;
-        const url = pages[idx]?.url;
+        const rawUrl = pages[idx]?.url;
+        if (!rawUrl) continue;
+        const useProxy = Boolean(proxyFallbackRef.current[idx]);
+        const url = toReaderImageUrl(rawUrl, useProxy);
         if (
           !url ||
           preloadedCacheRef.current.has(url) ||
@@ -343,6 +355,7 @@ export function VerticalReader({
         inFlightPreloadsRef.current.add(url);
         const img = new window.Image();
         img.decoding = "async";
+        img.referrerPolicy = "no-referrer";
         const finalize = (ok: boolean) => {
           inFlightPreloadsRef.current.delete(url);
           if (ok) {
@@ -354,6 +367,12 @@ export function VerticalReader({
             cache.set(url, img);
             if (!cancelled) {
               markPageLoaded(idx);
+            }
+          } else if (!useProxy && DIRECT_GOOGLE_CDN_ENABLED && rawUrl.startsWith("/api/image/")) {
+            // File may be private on Drive — remember proxy fallback for this page
+            proxyFallbackRef.current[idx] = true;
+            if (!cancelled) {
+              setProxyFallbackMap((prev) => (prev[idx] ? prev : { ...prev, [idx]: true }));
             }
           }
           pump();
@@ -701,23 +720,38 @@ export function VerticalReader({
     toggleFullscreen,
   ]);
 
-  const handleImageError = useCallback((idx: number) => {
-    const cur = retryCountsRef.current[idx] ?? 0;
-    if (cur >= MAX_AUTO_RETRIES) {
-      setFailedMap((f) => (f[idx] ? f : { ...f, [idx]: true }));
-      return;
-    }
-    const next = cur + 1;
-    retryCountsRef.current[idx] = next;
-    const existingTimer = retryTimersRef.current.get(idx);
-    if (existingTimer) clearTimeout(existingTimer);
-    const delayMs = next === 1 ? 600 : 1500;
-    const timer = setTimeout(() => {
-      retryTimersRef.current.delete(idx);
-      setErrorMap((p) => ({ ...p, [idx]: next }));
-    }, delayMs);
-    retryTimersRef.current.set(idx, timer);
-  }, []);
+  const handleImageError = useCallback(
+    (idx: number) => {
+      const pageUrl = pages[idx]?.url;
+      // First failure on direct Google CDN -> fall back immediately (0ms) to authenticated Drive proxy
+      if (
+        DIRECT_GOOGLE_CDN_ENABLED &&
+        pageUrl?.startsWith("/api/image/") &&
+        !proxyFallbackRef.current[idx]
+      ) {
+        proxyFallbackRef.current[idx] = true;
+        setProxyFallbackMap((prev) => (prev[idx] ? prev : { ...prev, [idx]: true }));
+        return;
+      }
+
+      const cur = retryCountsRef.current[idx] ?? 0;
+      if (cur >= MAX_AUTO_RETRIES) {
+        setFailedMap((f) => (f[idx] ? f : { ...f, [idx]: true }));
+        return;
+      }
+      const next = cur + 1;
+      retryCountsRef.current[idx] = next;
+      const existingTimer = retryTimersRef.current.get(idx);
+      if (existingTimer) clearTimeout(existingTimer);
+      const delayMs = next === 1 ? 600 : 1500;
+      const timer = setTimeout(() => {
+        retryTimersRef.current.delete(idx);
+        setErrorMap((p) => ({ ...p, [idx]: next }));
+      }, delayMs);
+      retryTimersRef.current.set(idx, timer);
+    },
+    [pages]
+  );
 
   const retryPageImage = useCallback((idx: number) => {
     const existingTimer = retryTimersRef.current.get(idx);
@@ -786,11 +820,15 @@ export function VerticalReader({
 
   const activePage = pages[currentPage];
   const activeErrRetry = errorMap[currentPage] ?? 0;
+  const activeUseProxy = Boolean(proxyFallbackMap[currentPage]);
   const activeFailed = Boolean(failedMap[currentPage]);
+  const activeBaseSrc = activePage
+    ? toReaderImageUrl(activePage.url, activeUseProxy)
+    : undefined;
   const activeSrc =
-    activePage && activeErrRetry > 0
-      ? `${activePage.url}${activePage.url.includes("?") ? "&" : "?"}r=${activeErrRetry}`
-      : activePage?.url;
+    activeBaseSrc && activeErrRetry > 0
+      ? `${activeBaseSrc}${activeBaseSrc.includes("?") ? "&" : "?"}r=${activeErrRetry}`
+      : activeBaseSrc;
 
   useEffect(() => {
     if (!isPaged || !activeSrc || loadedMap[currentPage]) return;
@@ -1002,7 +1040,7 @@ export function VerticalReader({
               ) : (
                 <img
                   ref={pagedImgRef}
-                  key={`${activePage.id}-${activeErrRetry}`}
+                  key={`${activePage.id}-${activeUseProxy ? "p" : "c"}-${activeErrRetry}`}
                   src={activeSrc}
                   alt={`${comic.title} - ${chapter.name} - Trang ${currentPage + 1}`}
                   width={activePage.width}
@@ -1010,6 +1048,7 @@ export function VerticalReader({
                   loading="eager"
                   fetchPriority="high"
                   decoding="async"
+                  referrerPolicy="no-referrer"
                   onLoad={() => markPageLoaded(currentPage)}
                   onError={() => handleImageError(currentPage)}
                   className={`transition-transform duration-200 ${
@@ -1092,6 +1131,7 @@ export function VerticalReader({
                     chapterName={chapter.name}
                     isLoaded={Boolean(loadedMap[idx])}
                     retryCount={errorMap[idx] ?? 0}
+                    useProxy={Boolean(proxyFallbackMap[idx])}
                     hasFailed={Boolean(failedMap[idx])}
                     setPageRef={setPageRef}
                     onMarkLoaded={markPageLoaded}

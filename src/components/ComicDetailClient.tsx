@@ -54,7 +54,7 @@ import {
 } from "@/lib/reading-storage";
 import { AsciiThemeBackdrop } from "@/components/AsciiThemeBackdrop";
 import { MimiComicCard } from "@/components/MimiComicCard";
-import { withThumbWidth } from "@/lib/image-url";
+import { handleCdnImageError, withThumbWidth } from "@/lib/image-url";
 
 const AlbumPickerModal = dynamic(
   () => import("@/components/AlbumPickerModal").then((m) => m.AlbumPickerModal),
@@ -269,6 +269,8 @@ export function ComicDetailClient({ comic, allComics = [] }: ComicDetailClientPr
                 alt=""
                 decoding="async"
                 fetchPriority="low"
+                referrerPolicy="no-referrer"
+                onError={(e) => handleCdnImageError(e, comic.coverUrl, 180)}
                 className="h-full w-full scale-110 object-cover opacity-20 blur-sm"
               />
               <div className="absolute inset-0 bg-gradient-to-b from-[#09090b]/75 via-[#09090b]/88 to-[#09090b]/96" />
@@ -280,10 +282,12 @@ export function ComicDetailClient({ comic, allComics = [] }: ComicDetailClientPr
               {comic.coverUrl ? (
                 <img
                   src={withThumbWidth(comic.coverUrl, 640)}
-                  alt={comic.title}
+                  alt={displayTitle}
                   loading="eager"
                   fetchPriority="high"
                   decoding="async"
+                  referrerPolicy="no-referrer"
+                  onError={(e) => handleCdnImageError(e, comic.coverUrl, 640)}
                   className="h-full w-full object-cover"
                 />
               ) : (

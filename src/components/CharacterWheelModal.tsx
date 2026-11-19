@@ -17,7 +17,7 @@ import {
 } from "lucide-react";
 import type { ComicSeries, ComicTagMeta, ReadingProgress } from "@/types/comic";
 import { resolveComicMeta, resolveComicTitle, splitParodies } from "@/lib/reading-storage";
-import { withThumbWidth } from "@/lib/image-url";
+import { handleCdnImageError, withThumbWidth } from "@/lib/image-url";
 
 interface WheelPoolItem {
   label: string;
@@ -486,6 +486,8 @@ export function CharacterWheelModal({
                                 alt={c.title}
                                 loading="lazy"
                                 decoding="async"
+                                referrerPolicy="no-referrer"
+                                onError={(e) => handleCdnImageError(e, c.coverUrl, 180)}
                                 className="h-full w-full object-cover"
                               />
                             ) : null}
