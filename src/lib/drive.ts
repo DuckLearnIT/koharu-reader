@@ -73,7 +73,62 @@ function getCredentialMeta(): {
   return { authMode: "service-account", serviceAccountEmail: email };
 }
 
-export function getDriveClient(): drive_v3.Drive {
+type DriveAuthClient =
+  | InstanceType<typeof google.auth.OAuth2>
+  | InstanceType<typeof google.auth.JWT>;
+
+interface CachedThumbEntry {
+  url: string;
+  expiresAt: number;
+}
+
+interface DriveRuntimeCache {
+  credKey: string;
+  auth: DriveAuthClient | null;
+  drive: drive_v3.Drive | null;
+  accessToken: string | null;
+  tokenExpiresAt: number;
+  tokenPromise: Promise<string> | null;
+  thumbLinks: Map<string, CachedThumbEntry>;
+}
+
+const globalForDrive = globalThis as typeof globalThis & {
+  __koharuDriveCache?: DriveRuntimeCache;
+};
+
+function getRuntimeCache(): DriveRuntimeCache {
+  if (!globalForDrive.__koharuDriveCache) {
+    globalForDrive.__koharuDriveCache = {
+      credKey: "",
+      auth: null,
+      drive: null,
+      accessToken: null,
+      tokenExpiresAt: 0,
+      tokenPromise: null,
+      thumbLinks: new Map(),
+    };
+  }
+  return globalForDrive.__koharuDriveCache;
+}
+
+function computeCredKey(): string {
+  return [
+    process.env.GOOGLE_CLIENT_ID?.trim() ?? "",
+    process.env.GOOGLE_REFRESH_TOKEN?.trim().slice(-12) ?? "",
+    process.env.GOOGLE_CLIENT_EMAIL?.trim() ?? "",
+    process.env.GOOGLE_SERVICE_ACCOUNT_JSON?.trim().length ?? 0,
+  ].join("|");
+}
+
+function getCachedAuthClient(): DriveAuthClient {
+  const store = getRuntimeCache();
+  const key = computeCredKey();
+  if (store.auth && store.credKey === key) {
+    return store.auth;
+  }
+
+  let auth: DriveAuthClient;
+
   // 1. Prefer OAuth2 Refresh Token (no folder sharing required)
   if (
     process.env.GOOGLE_CLIENT_ID &&
@@ -85,33 +140,153 @@ export function getDriveClient(): drive_v3.Drive {
       process.env.GOOGLE_CLIENT_SECRET.trim()
     );
     oauth2.setCredentials({ refresh_token: process.env.GOOGLE_REFRESH_TOKEN.trim() });
-    return google.drive({ version: "v3", auth: oauth2 });
+    auth = oauth2;
+  } else {
+    // 2. Service Account JSON or split email + private key
+    let clientEmail = process.env.GOOGLE_CLIENT_EMAIL?.trim();
+    let privateKey = process.env.GOOGLE_PRIVATE_KEY?.replace(/\\n/g, "\n");
+
+    if (process.env.GOOGLE_SERVICE_ACCOUNT_JSON?.trim()) {
+      const parsed = JSON.parse(process.env.GOOGLE_SERVICE_ACCOUNT_JSON.trim()) as {
+        client_email?: string;
+        private_key?: string;
+      };
+      clientEmail = parsed.client_email;
+      privateKey = parsed.private_key?.replace(/\\n/g, "\n");
+    }
+
+    if (!clientEmail || !privateKey) {
+      throw new Error("Google Drive credentials are not configured.");
+    }
+
+    auth = new google.auth.JWT({
+      email: clientEmail,
+      key: privateKey,
+      scopes: ["https://www.googleapis.com/auth/drive.readonly"],
+    });
   }
 
-  // 2. Service Account JSON or split email + private key
-  let clientEmail = process.env.GOOGLE_CLIENT_EMAIL?.trim();
-  let privateKey = process.env.GOOGLE_PRIVATE_KEY?.replace(/\\n/g, "\n");
+  store.credKey = key;
+  store.auth = auth;
+  store.drive = google.drive({ version: "v3", auth });
+  store.accessToken = null;
+  store.tokenExpiresAt = 0;
+  store.tokenPromise = null;
+  return auth;
+}
 
-  if (process.env.GOOGLE_SERVICE_ACCOUNT_JSON?.trim()) {
-    const parsed = JSON.parse(process.env.GOOGLE_SERVICE_ACCOUNT_JSON.trim()) as {
-      client_email?: string;
-      private_key?: string;
-    };
-    clientEmail = parsed.client_email;
-    privateKey = parsed.private_key?.replace(/\\n/g, "\n");
+export function getDriveClient(): drive_v3.Drive {
+  getCachedAuthClient();
+  const store = getRuntimeCache();
+  if (!store.drive) {
+    store.drive = google.drive({ version: "v3", auth: store.auth! });
+  }
+  return store.drive;
+}
+
+export async function getDriveAccessToken(forceRefresh = false): Promise<string> {
+  const auth = getCachedAuthClient();
+  const store = getRuntimeCache();
+  const now = Date.now();
+  if (!forceRefresh && store.accessToken && now < store.tokenExpiresAt - 120_000) {
+    return store.accessToken;
+  }
+  if (!forceRefresh && store.tokenPromise) {
+    return store.tokenPromise;
   }
 
-  if (!clientEmail || !privateKey) {
-    throw new Error("Google Drive credentials are not configured.");
-  }
-
-  const auth = new google.auth.JWT({
-    email: clientEmail,
-    key: privateKey,
-    scopes: ["https://www.googleapis.com/auth/drive.readonly"],
+  const refreshTask = (async () => {
+    const res = await auth.getAccessToken();
+    const token = typeof res === "string" ? res : res?.token;
+    if (!token) {
+      throw new Error("Failed to obtain Google Drive access token.");
+    }
+    const rawExp = auth.credentials?.expiry_date;
+    store.accessToken = token;
+    store.tokenExpiresAt =
+      typeof rawExp === "number" && rawExp > Date.now()
+        ? rawExp
+        : Date.now() + 45 * 60_000;
+    return token;
+  })().finally(() => {
+    store.tokenPromise = null;
   });
 
-  return google.drive({ version: "v3", auth });
+  store.tokenPromise = refreshTask;
+  return refreshTask;
+}
+
+const THUMB_LINK_TTL_MS = 25 * 60_000;
+const MAX_THUMB_LINK_ENTRIES = 4000;
+
+export function rememberDriveThumbnail(fileId: string, thumbnailLink?: string | null): void {
+  if (!fileId || !thumbnailLink) return;
+  const store = getRuntimeCache();
+  if (store.thumbLinks.size >= MAX_THUMB_LINK_ENTRIES) {
+    const oldestKey = store.thumbLinks.keys().next().value;
+    if (oldestKey) store.thumbLinks.delete(oldestKey);
+  }
+  store.thumbLinks.set(fileId, {
+    url: thumbnailLink,
+    expiresAt: Date.now() + THUMB_LINK_TTL_MS,
+  });
+}
+
+export function getCachedDriveThumbnail(fileId: string): string | null {
+  const store = getRuntimeCache();
+  const entry = store.thumbLinks.get(fileId);
+  if (!entry) return null;
+  if (Date.now() >= entry.expiresAt) {
+    store.thumbLinks.delete(fileId);
+    return null;
+  }
+  return entry.url;
+}
+
+export async function fetchDriveThumbnailLink(fileId: string): Promise<string | null> {
+  const cached = getCachedDriveThumbnail(fileId);
+  if (cached) return cached;
+  try {
+    const token = await getDriveAccessToken();
+    const url = `https://www.googleapis.com/drive/v3/files/${encodeURIComponent(
+      fileId
+    )}?fields=thumbnailLink&supportsAllDrives=true`;
+    const res = await fetch(url, {
+      headers: { Authorization: `Bearer ${token}` },
+      cache: "no-store",
+    });
+    if (!res.ok) return null;
+    const data = (await res.json()) as { thumbnailLink?: string };
+    if (data.thumbnailLink) {
+      rememberDriveThumbnail(fileId, data.thumbnailLink);
+      return data.thumbnailLink;
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+async function mapWithConcurrency<T, R>(
+  items: T[],
+  limit: number,
+  worker: (item: T, index: number) => Promise<R>
+): Promise<R[]> {
+  if (items.length === 0) return [];
+  const results = new Array<R>(items.length);
+  let nextIdx = 0;
+  const workerCount = Math.min(Math.max(1, limit), items.length);
+  await Promise.all(
+    Array.from({ length: workerCount }, async () => {
+      while (true) {
+        const idx = nextIdx;
+        nextIdx += 1;
+        if (idx >= items.length) break;
+        results[idx] = await worker(items[idx], idx);
+      }
+    })
+  );
+  return results;
 }
 
 async function listFolderChildren(
@@ -125,7 +300,7 @@ async function listFolderChildren(
     const res = await drive.files.list({
       q: `'${folderId}' in parents and trashed = false`,
       fields:
-        "nextPageToken, files(id, name, mimeType, modifiedTime, imageMediaMetadata(width, height), shortcutDetails(targetId, targetMimeType))",
+        "nextPageToken, files(id, name, mimeType, modifiedTime, thumbnailLink, imageMediaMetadata(width, height), shortcutDetails(targetId, targetMimeType))",
       pageSize: 1000,
       orderBy: "name",
       pageToken,
@@ -133,7 +308,12 @@ async function listFolderChildren(
       includeItemsFromAllDrives: true,
     });
     if (res.data.files) {
-      files.push(...res.data.files);
+      for (const f of res.data.files) {
+        if (f.id && f.thumbnailLink) {
+          rememberDriveThumbnail(f.id, f.thumbnailLink);
+        }
+        files.push(f);
+      }
     }
     pageToken = res.data.nextPageToken ?? undefined;
   } while (pageToken);
@@ -283,15 +463,16 @@ export async function fetchLibraryFromDrive(): Promise<{
   try {
     const drive = getDriveClient();
 
-    // Verify access to root folder & get its display name
-    const rootMeta = await drive.files.get({
-      fileId: rootId,
-      fields: "id, name, mimeType, modifiedTime",
-      supportsAllDrives: true,
-    });
+    // Fetch root folder metadata and children in parallel
+    const [rootMeta, rootChildren] = await Promise.all([
+      drive.files.get({
+        fileId: rootId,
+        fields: "id, name, mimeType, modifiedTime",
+        supportsAllDrives: true,
+      }),
+      listFolderChildren(drive, rootId),
+    ]);
     baseDiag.rootFolderName = rootMeta.data.name ?? undefined;
-
-    const rootChildren = await listFolderChildren(drive, rootId);
     baseDiag.totalItemsInRoot = rootChildren.length;
 
     const seriesFolders = rootChildren
@@ -342,8 +523,10 @@ export async function fetchLibraryFromDrive(): Promise<{
       };
     }
 
-    const comics: ComicSeries[] = await Promise.all(
-      seriesFolders.map(async (folder) => {
+    const comics: ComicSeries[] = await mapWithConcurrency(
+      seriesFolders,
+      10,
+      async (folder) => {
         const children = await listFolderChildren(drive, folder.id);
         const subFolders = children
           .map(resolveFolderItem)
@@ -440,7 +623,7 @@ export async function fetchLibraryFromDrive(): Promise<{
             },
           ],
         };
-      })
+      }
     );
 
     comics.sort((a, b) => b.modifiedTime.localeCompare(a.modifiedTime));
@@ -463,7 +646,7 @@ const getCachedLibrary = unstable_cache(
   fetchLibraryFromDrive,
   ["koharu-drive-library"],
   {
-    revalidate: 180,
+    revalidate: 900,
     tags: ["drive-library"],
   }
 );
@@ -508,7 +691,7 @@ export const getChapterPages = unstable_cache(
   fetchChapterPagesFromDrive,
   ["koharu-drive-chapter-pages"],
   {
-    revalidate: 300,
+    revalidate: 1800,
     tags: ["drive-library"],
   }
 );
@@ -561,7 +744,11 @@ export async function getReaderData(
     };
   }
 
-  const { comic } = await getComicDetail(comicId);
+  // Start comic lookup and chapter pages fetch in parallel to halve cold reader TTFB
+  const [{ comic }, pagesResult] = await Promise.all([
+    getComicDetail(comicId),
+    getChapterPages(chapterId).catch(() => [] as ComicPage[]),
+  ]);
   if (!comic) {
     return {
       comic: null,
@@ -586,7 +773,8 @@ export async function getReaderData(
     };
   }
 
-  const pages = await getChapterPages(chapter.id);
+  const pages =
+    chapter.id === chapterId ? pagesResult : await getChapterPages(chapter.id);
   return {
     comic,
     chapter,

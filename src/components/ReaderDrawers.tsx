@@ -17,6 +17,7 @@ import {
 } from "lucide-react";
 import type { ComicChapter, ComicPage, ComicSeries } from "@/types/comic";
 import type { ReaderPrefs, ReadingMode } from "@/lib/reading-storage";
+import { withThumbWidth } from "@/lib/image-url";
 
 interface ChapterDrawerProps {
   comic: ComicSeries;
@@ -287,10 +288,11 @@ export function PageGridDrawer({
                 }`}
               >
                 <img
-                  src={page.url}
+                  src={withThumbWidth(page.url, 260)}
                   alt={`Trang ${idx + 1}`}
                   loading="lazy"
                   decoding="async"
+                  fetchPriority="low"
                   className="h-full w-full object-cover"
                 />
                 <span

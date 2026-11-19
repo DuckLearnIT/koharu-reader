@@ -4,11 +4,13 @@ import "./globals.css";
 
 const inter = Inter({
   subsets: ["latin", "vietnamese"],
+  display: "swap",
   variable: "--font-inter",
 });
 
 const jetbrainsMono = JetBrains_Mono({
   subsets: ["latin"],
+  display: "swap",
   variable: "--font-jetbrains-mono",
 });
 

@@ -1,6 +1,14 @@
 "use client";
 
-import { useDeferredValue, useEffect, useMemo, useState, useSyncExternalStore } from "react";
+import {
+  useCallback,
+  useDeferredValue,
+  useEffect,
+  useMemo,
+  useState,
+  useSyncExternalStore,
+} from "react";
+import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
@@ -70,12 +78,29 @@ import {
   type UiTheme,
 } from "@/lib/reading-storage";
 import { AsciiThemeBackdrop } from "@/components/AsciiThemeBackdrop";
-import { AlbumPickerModal } from "@/components/AlbumPickerModal";
-import { CharacterWheelModal } from "@/components/CharacterWheelModal";
 import { MimiComicCard } from "@/components/MimiComicCard";
-import { MimiSearchModal } from "@/components/MimiSearchModal";
-import { SettingsSheet } from "@/components/ReaderDrawers";
-import { TagManagerModal } from "@/components/TagManagerModal";
+import { withThumbWidth } from "@/lib/image-url";
+
+const AlbumPickerModal = dynamic(
+  () => import("@/components/AlbumPickerModal").then((m) => m.AlbumPickerModal),
+  { ssr: false }
+);
+const CharacterWheelModal = dynamic(
+  () => import("@/components/CharacterWheelModal").then((m) => m.CharacterWheelModal),
+  { ssr: false }
+);
+const MimiSearchModal = dynamic(
+  () => import("@/components/MimiSearchModal").then((m) => m.MimiSearchModal),
+  { ssr: false }
+);
+const SettingsSheet = dynamic(
+  () => import("@/components/ReaderDrawers").then((m) => m.SettingsSheet),
+  { ssr: false }
+);
+const TagManagerModal = dynamic(
+  () => import("@/components/TagManagerModal").then((m) => m.TagManagerModal),
+  { ssr: false }
+);
 
 interface LibraryViewProps {
   comics: ComicSeries[];
@@ -154,6 +179,7 @@ export function LibraryView({
   const [heroIdx, setHeroIdx] = useState(0);
   const [randomSeed, setRandomSeed] = useState(0);
   const [todayOffset, setTodayOffset] = useState(0);
+  const [libLimit, setLibLimit] = useState(40);
   const [activeAlbumId, setActiveAlbumId] = useState<string | null>(null);
   const [newAlbumTitle, setNewAlbumTitle] = useState("");
   const [newAlbumDesc, setNewAlbumDesc] = useState("");
@@ -408,13 +434,14 @@ export function LibraryView({
     }
   }
 
-  function jumpToFacet(kind: "tag" | "parody" | "char", value: string) {
+  const jumpToFacet = useCallback((kind: "tag" | "parody" | "char", value: string) => {
     const key = `${kind}:${value}` as FacetKey;
     setIncludeFacets([key]);
     setExcludeFacets([]);
     setFilter("all");
+    setLibLimit(40);
     setSection("lib");
-  }
+  }, []);
 
   function cycleTheme() {
     const idx = THEME_ORDER.indexOf(uiTheme);
@@ -828,8 +855,10 @@ export function LibraryView({
                           className="pointer-events-none absolute inset-0 overflow-hidden"
                         >
                           <img
-                            src={activeHero.coverUrl}
+                            src={withThumbWidth(activeHero.coverUrl, 180)}
                             alt=""
+                            decoding="async"
+                            fetchPriority="low"
                             className="h-full w-full scale-110 object-cover opacity-25 blur-sm"
                           />
                           <div className="absolute inset-0 bg-gradient-to-r from-[#09090b]/95 via-[#09090b]/80 to-[#09090b]/60" />
@@ -843,8 +872,11 @@ export function LibraryView({
                         >
                           {activeHero.coverUrl ? (
                             <img
-                              src={activeHero.coverUrl}
+                              src={withThumbWidth(activeHero.coverUrl, 640)}
                               alt={activeHero.title}
+                              loading="eager"
+                              fetchPriority="high"
+                              decoding="async"
                               className="h-full w-full object-cover"
                             />
                           ) : (
@@ -1007,8 +1039,10 @@ export function LibraryView({
                               <div className="h-16 w-12 shrink-0 overflow-hidden rounded-lg bg-zinc-800">
                                 {item.coverUrl ? (
                                   <img
-                                    src={item.coverUrl}
+                                    src={withThumbWidth(item.coverUrl, 260)}
                                     alt={item.comicTitle}
+                                    loading="lazy"
+                                    decoding="async"
                                     className="h-full w-full object-cover"
                                   />
                                 ) : (
@@ -1077,13 +1111,14 @@ export function LibraryView({
                         />
                       ) : (
                         <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-3.5">
-                          {recentUpdated.slice(0, 12).map((comic) => (
+                          {recentUpdated.slice(0, 12).map((comic, idx) => (
                             <MimiComicCard
                               key={comic.id}
                               comic={comic}
                               meta={resolvedMetaById[comic.id]}
                               progress={progressMap[comic.id]}
                               isFavorite={Boolean(favoritesMap[comic.id])}
+                              priority={idx < 4}
                               onSelectFacet={jumpToFacet}
                               onOpenAlbumPicker={setAlbumPickerComic}
                             />
@@ -1121,8 +1156,10 @@ export function LibraryView({
                             >
                               {todayPick.coverUrl && (
                                 <img
-                                  src={todayPick.coverUrl}
+                                  src={withThumbWidth(todayPick.coverUrl, 440)}
                                   alt={todayPick.title}
+                                  loading="lazy"
+                                  decoding="async"
                                   className="h-full w-full object-cover"
                                 />
                               )}
@@ -1224,9 +1261,10 @@ export function LibraryView({
                               <div className="h-14 w-10.5 shrink-0 overflow-hidden rounded-lg bg-zinc-800">
                                 {comic.coverUrl && (
                                   <img
-                                    src={comic.coverUrl}
+                                    src={withThumbWidth(comic.coverUrl, 260)}
                                     alt={comic.title}
                                     loading="lazy"
+                                    decoding="async"
                                     className="h-full w-full object-cover"
                                   />
                                 )}
@@ -1520,18 +1558,35 @@ export function LibraryView({
                     diag={activeDiag}
                   />
                 ) : (
-                  <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-3.5">
-                    {filteredComics.map((comic) => (
-                      <MimiComicCard
-                        key={comic.id}
-                        comic={comic}
-                        meta={resolvedMetaById[comic.id]}
-                        progress={progressMap[comic.id]}
-                        isFavorite={Boolean(favoritesMap[comic.id])}
-                        onSelectFacet={jumpToFacet}
-                        onOpenAlbumPicker={setAlbumPickerComic}
-                      />
-                    ))}
+                  <div className="space-y-5">
+                    <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-3.5">
+                      {filteredComics.slice(0, libLimit).map((comic, idx) => (
+                        <MimiComicCard
+                          key={comic.id}
+                          comic={comic}
+                          meta={resolvedMetaById[comic.id]}
+                          progress={progressMap[comic.id]}
+                          isFavorite={Boolean(favoritesMap[comic.id])}
+                          priority={idx < 5}
+                          onSelectFacet={jumpToFacet}
+                          onOpenAlbumPicker={setAlbumPickerComic}
+                        />
+                      ))}
+                    </div>
+                    {filteredComics.length > libLimit && (
+                      <div className="flex justify-center pt-1">
+                        <button
+                          type="button"
+                          onClick={() => setLibLimit((n) => n + 40)}
+                          className="flex h-10 items-center gap-2 rounded-full border border-[#ff79c6]/40 bg-[#ff79c6]/10 px-6 text-xs font-bold text-[#ff79c6] hover:bg-[#ff79c6] hover:text-zinc-950 transition cursor-pointer"
+                        >
+                          <span>
+                            Hiển thị thêm ({Math.min(40, filteredComics.length - libLimit)} / còn{" "}
+                            {filteredComics.length - libLimit} truyện)
+                          </span>
+                        </button>
+                      </div>
+                    )}
                   </div>
                 )}
               </section>
@@ -1821,8 +1876,10 @@ export function LibraryView({
                                   thumbs.map((src, i) => (
                                     <img
                                       key={i}
-                                      src={src}
+                                      src={withThumbWidth(src, 260)}
                                       alt=""
+                                      loading="lazy"
+                                      decoding="async"
                                       className="h-16 w-12 rounded-lg border border-zinc-950 object-cover shadow"
                                     />
                                   ))
@@ -1891,8 +1948,10 @@ export function LibraryView({
                             <div className="h-20 w-14 shrink-0 overflow-hidden rounded-lg bg-zinc-800">
                               {item.coverUrl && (
                                 <img
-                                  src={item.coverUrl}
+                                  src={withThumbWidth(item.coverUrl, 260)}
                                   alt={item.comicTitle}
+                                  loading="lazy"
+                                  decoding="async"
                                   className="h-full w-full object-cover"
                                 />
                               )}

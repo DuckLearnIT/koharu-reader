@@ -1,6 +1,7 @@
 "use client";
 
 import { useMemo, useState, useSyncExternalStore } from "react";
+import dynamic from "next/dynamic";
 import Link from "next/link";
 import {
   ArrowLeft,
@@ -50,11 +51,22 @@ import {
   toggleFavorite,
   toggleReaction,
 } from "@/lib/reading-storage";
-import { AlbumPickerModal } from "@/components/AlbumPickerModal";
 import { AsciiThemeBackdrop } from "@/components/AsciiThemeBackdrop";
 import { MimiComicCard } from "@/components/MimiComicCard";
-import { SettingsSheet } from "@/components/ReaderDrawers";
-import { TagManagerModal } from "@/components/TagManagerModal";
+import { withThumbWidth } from "@/lib/image-url";
+
+const AlbumPickerModal = dynamic(
+  () => import("@/components/AlbumPickerModal").then((m) => m.AlbumPickerModal),
+  { ssr: false }
+);
+const SettingsSheet = dynamic(
+  () => import("@/components/ReaderDrawers").then((m) => m.SettingsSheet),
+  { ssr: false }
+);
+const TagManagerModal = dynamic(
+  () => import("@/components/TagManagerModal").then((m) => m.TagManagerModal),
+  { ssr: false }
+);
 
 interface ComicDetailClientProps {
   comic: ComicSeries;
@@ -250,8 +262,10 @@ export function ComicDetailClient({ comic, allComics = [] }: ComicDetailClientPr
           {comic.coverUrl && (
             <div aria-hidden="true" className="pointer-events-none absolute inset-0 overflow-hidden">
               <img
-                src={comic.coverUrl}
+                src={withThumbWidth(comic.coverUrl, 180)}
                 alt=""
+                decoding="async"
+                fetchPriority="low"
                 className="h-full w-full scale-110 object-cover opacity-20 blur-sm"
               />
               <div className="absolute inset-0 bg-gradient-to-b from-[#09090b]/75 via-[#09090b]/88 to-[#09090b]/96" />
@@ -262,8 +276,11 @@ export function ComicDetailClient({ comic, allComics = [] }: ComicDetailClientPr
             <div className="mx-auto sm:mx-0 aspect-[3/4] w-40 sm:w-48 shrink-0 overflow-hidden rounded-xl border border-white/15 bg-zinc-900 shadow-2xl">
               {comic.coverUrl ? (
                 <img
-                  src={comic.coverUrl}
+                  src={withThumbWidth(comic.coverUrl, 640)}
                   alt={comic.title}
+                  loading="eager"
+                  fetchPriority="high"
+                  decoding="async"
                   className="h-full w-full object-cover"
                 />
               ) : (

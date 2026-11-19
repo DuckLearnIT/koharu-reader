@@ -17,6 +17,7 @@ import {
 } from "lucide-react";
 import type { ComicSeries, ComicTagMeta, ReadingProgress } from "@/types/comic";
 import { resolveComicMeta, splitParodies } from "@/lib/reading-storage";
+import { withThumbWidth } from "@/lib/image-url";
 
 interface WheelPoolItem {
   label: string;
@@ -481,8 +482,10 @@ export function CharacterWheelModal({
                           <div className="h-10 w-8 shrink-0 overflow-hidden rounded-md bg-zinc-800">
                             {c.coverUrl ? (
                               <img
-                                src={c.coverUrl}
+                                src={withThumbWidth(c.coverUrl, 180)}
                                 alt={c.title}
+                                loading="lazy"
+                                decoding="async"
                                 className="h-full w-full object-cover"
                               />
                             ) : null}

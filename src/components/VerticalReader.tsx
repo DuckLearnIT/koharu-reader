@@ -1,6 +1,7 @@
 "use client";
 
 import {
+  memo,
   useCallback,
   useEffect,
   useMemo,
@@ -8,6 +9,7 @@ import {
   useState,
   useSyncExternalStore,
 } from "react";
+import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
@@ -45,11 +47,114 @@ import {
   toggleFavorite,
   type ReaderPrefs,
 } from "@/lib/reading-storage";
-import {
-  ChapterDrawer,
-  PageGridDrawer,
-  SettingsSheet,
-} from "@/components/ReaderDrawers";
+const ChapterDrawer = dynamic(
+  () => import("@/components/ReaderDrawers").then((m) => m.ChapterDrawer),
+  { ssr: false }
+);
+const PageGridDrawer = dynamic(
+  () => import("@/components/ReaderDrawers").then((m) => m.PageGridDrawer),
+  { ssr: false }
+);
+const SettingsSheet = dynamic(
+  () => import("@/components/ReaderDrawers").then((m) => m.SettingsSheet),
+  { ssr: false }
+);
+
+const MAX_DECODED_CACHE = 16;
+const MAX_PRELOAD_CONCURRENCY = 3;
+const MAX_AUTO_RETRIES = 2;
+
+interface ReaderPageItemProps {
+  page: ComicPage;
+  idx: number;
+  comicTitle: string;
+  chapterName: string;
+  isLoaded: boolean;
+  retryCount: number;
+  hasFailed: boolean;
+  setPageRef: (idx: number, el: HTMLDivElement | null) => void;
+  onMarkLoaded: (idx: number) => void;
+  onImageError: (idx: number) => void;
+  onManualRetry: (idx: number) => void;
+}
+
+const ReaderPageItem = memo(function ReaderPageItem({
+  page,
+  idx,
+  comicTitle,
+  chapterName,
+  isLoaded,
+  retryCount,
+  hasFailed,
+  setPageRef,
+  onMarkLoaded,
+  onImageError,
+  onManualRetry,
+}: ReaderPageItemProps) {
+  const imgRef = useRef<HTMLImageElement | null>(null);
+  const hasRatio = Boolean(page.width && page.height);
+  const src =
+    retryCount > 0
+      ? `${page.url}${page.url.includes("?") ? "&" : "?"}r=${retryCount}`
+      : page.url;
+
+  useEffect(() => {
+    const el = imgRef.current;
+    if (!isLoaded && el && el.complete && el.naturalWidth > 0) {
+      onMarkLoaded(idx);
+    }
+  }, [idx, isLoaded, onMarkLoaded, src]);
+
+  return (
+    <div
+      ref={(el) => setPageRef(idx, el)}
+      data-page-idx={idx}
+      className="kr-page-vis relative w-full bg-zinc-950"
+      style={
+        hasRatio && !isLoaded
+          ? { aspectRatio: `${page.width} / ${page.height}` }
+          : undefined
+      }
+    >
+      {!isLoaded && (
+        <div className="absolute inset-0 flex min-h-[200px] items-center justify-center kr-skeleton">
+          {hasFailed ? (
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                onManualRetry(idx);
+              }}
+              className="z-10 flex items-center gap-1.5 rounded-xl border border-white/15 bg-zinc-900/95 px-3.5 py-2 text-xs font-semibold text-zinc-200 cursor-pointer"
+            >
+              <RotateCcw className="h-3.5 w-3.5 text-rose-400" aria-hidden="true" />
+              <span>Thử lại trang {idx + 1}</span>
+            </button>
+          ) : (
+            <span className="rounded-full bg-black/80 border border-white/10 px-3.5 py-1 text-xs font-mono font-medium text-zinc-300">
+              Trang {idx + 1}
+            </span>
+          )}
+        </div>
+      )}
+      {!hasFailed && (
+        <img
+          ref={imgRef}
+          src={src}
+          alt={`${comicTitle} - ${chapterName} - Trang ${idx + 1}`}
+          width={page.width}
+          height={page.height}
+          loading={idx < 3 ? "eager" : "lazy"}
+          fetchPriority={idx < 2 ? "high" : idx < 5 ? "auto" : "low"}
+          decoding="async"
+          onLoad={() => onMarkLoaded(idx)}
+          onError={() => onImageError(idx)}
+          className="block w-full h-auto"
+        />
+      )}
+    </div>
+  );
+});
 
 interface VerticalReaderProps {
   comic: ComicSeries;
@@ -75,6 +180,7 @@ export function VerticalReader({
   const [currentPage, setCurrentPage] = useState(0);
   const [loadedMap, setLoadedMap] = useState<Record<number, boolean>>({});
   const [errorMap, setErrorMap] = useState<Record<number, number>>({});
+  const [failedMap, setFailedMap] = useState<Record<number, boolean>>({});
   const [autoScrolling, setAutoScrolling] = useState(false);
   const [zoomed, setZoomed] = useState(false);
   const [isFullscreen, setIsFullscreen] = useState(false);
@@ -107,7 +213,11 @@ export function VerticalReader({
   const anyModalOpen = showSettings || showChapters || showPageGrid || showEndOverlay;
 
   const pageRefs = useRef<Array<HTMLDivElement | null>>([]);
-  const preloadedUrls = useRef<Set<string>>(new Set());
+  const pagedImgRef = useRef<HTMLImageElement | null>(null);
+  const preloadedCacheRef = useRef<Map<string, HTMLImageElement>>(new Map());
+  const inFlightPreloadsRef = useRef<Set<string>>(new Set());
+  const retryCountsRef = useRef<Record<number, number>>({});
+  const retryTimersRef = useRef<Map<number, ReturnType<typeof setTimeout>>>(new Map());
   const prefetchedNextRef = useRef<string | null>(null);
   const restoredScrollRef = useRef(false);
   const lastScrollYRef = useRef(0);
@@ -134,8 +244,11 @@ export function VerticalReader({
   }, []);
 
   useEffect(() => {
+    const timers = retryTimersRef.current;
     return () => {
       if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+      for (const t of timers.values()) clearTimeout(t);
+      timers.clear();
     };
   }, []);
 
@@ -173,18 +286,85 @@ export function VerticalReader({
     }
   }, [chapter.id, comic.id, pages.length, prefs.readingMode]);
 
-  // Preload surrounding pages (-1 .. +4) and prefetch next chapter route near end
+  const markPageLoaded = useCallback((idx: number) => {
+    setLoadedMap((prev) => (prev[idx] ? prev : { ...prev, [idx]: true }));
+    setFailedMap((prev) => (prev[idx] ? { ...prev, [idx]: false } : prev));
+  }, []);
+
+  const setPageRef = useCallback((idx: number, el: HTMLDivElement | null) => {
+    pageRefs.current[idx] = el;
+  }, []);
+
+  // Smart concurrency-controlled ahead-of-scroll preloader (-1 .. +6) with decode() & bounded LRU retention
   useEffect(() => {
-    const start = Math.max(0, currentPage - 1);
-    const end = Math.min(pages.length, currentPage + 5);
-    for (let i = start; i < end; i += 1) {
-      const url = pages[i]?.url;
-      if (url && !preloadedUrls.current.has(url)) {
-        preloadedUrls.current.add(url);
+    if (pages.length === 0) return;
+
+    const order: number[] = [];
+    for (let offset = 0; offset <= 6; offset += 1) {
+      const idx = currentPage + offset;
+      if (idx >= 0 && idx < pages.length) order.push(idx);
+    }
+    if (currentPage - 1 >= 0) order.push(currentPage - 1);
+
+    let cancelled = false;
+    const queue = order.filter((idx) => {
+      const url = pages[idx]?.url;
+      return (
+        Boolean(url) &&
+        !preloadedCacheRef.current.has(url) &&
+        !inFlightPreloadsRef.current.has(url)
+      );
+    });
+
+    function pump() {
+      if (cancelled) return;
+      while (
+        inFlightPreloadsRef.current.size < MAX_PRELOAD_CONCURRENCY &&
+        queue.length > 0
+      ) {
+        const idx = queue.shift()!;
+        const url = pages[idx]?.url;
+        if (
+          !url ||
+          preloadedCacheRef.current.has(url) ||
+          inFlightPreloadsRef.current.has(url)
+        ) {
+          continue;
+        }
+        inFlightPreloadsRef.current.add(url);
         const img = new window.Image();
+        img.decoding = "async";
+        const finalize = (ok: boolean) => {
+          inFlightPreloadsRef.current.delete(url);
+          if (ok) {
+            const cache = preloadedCacheRef.current;
+            if (cache.size >= MAX_DECODED_CACHE) {
+              const oldest = cache.keys().next().value;
+              if (oldest) cache.delete(oldest);
+            }
+            cache.set(url, img);
+            if (!cancelled) {
+              markPageLoaded(idx);
+            }
+          }
+          pump();
+        };
+        img.onload = () => {
+          if (typeof img.decode === "function") {
+            img.decode().then(
+              () => finalize(true),
+              () => finalize(true)
+            );
+          } else {
+            finalize(true);
+          }
+        };
+        img.onerror = () => finalize(false);
         img.src = url;
       }
     }
+
+    pump();
 
     if (
       nextChapter &&
@@ -197,7 +377,11 @@ export function VerticalReader({
         `/read/${encodeURIComponent(comic.id)}/${encodeURIComponent(nextChapter.id)}`
       );
     }
-  }, [comic.id, currentPage, nextChapter, pages, router]);
+
+    return () => {
+      cancelled = true;
+    };
+  }, [comic.id, currentPage, markPageLoaded, nextChapter, pages, router]);
 
   // Track active page via IntersectionObserver in Vertical mode
   useEffect(() => {
@@ -508,9 +692,35 @@ export function VerticalReader({
     toggleFullscreen,
   ]);
 
-  function retryPageImage(idx: number) {
-    setErrorMap((prev) => ({ ...prev, [idx]: (prev[idx] ?? 0) + 1 }));
-  }
+  const handleImageError = useCallback((idx: number) => {
+    const cur = retryCountsRef.current[idx] ?? 0;
+    if (cur >= MAX_AUTO_RETRIES) {
+      setFailedMap((f) => (f[idx] ? f : { ...f, [idx]: true }));
+      return;
+    }
+    const next = cur + 1;
+    retryCountsRef.current[idx] = next;
+    const existingTimer = retryTimersRef.current.get(idx);
+    if (existingTimer) clearTimeout(existingTimer);
+    const delayMs = next === 1 ? 600 : 1500;
+    const timer = setTimeout(() => {
+      retryTimersRef.current.delete(idx);
+      setErrorMap((p) => ({ ...p, [idx]: next }));
+    }, delayMs);
+    retryTimersRef.current.set(idx, timer);
+  }, []);
+
+  const retryPageImage = useCallback((idx: number) => {
+    const existingTimer = retryTimersRef.current.get(idx);
+    if (existingTimer) {
+      clearTimeout(existingTimer);
+      retryTimersRef.current.delete(idx);
+    }
+    const next = (retryCountsRef.current[idx] ?? 0) + 1;
+    retryCountsRef.current[idx] = next;
+    setFailedMap((prev) => ({ ...prev, [idx]: false }));
+    setErrorMap((prev) => ({ ...prev, [idx]: next }));
+  }, []);
 
   function handlePagedClick(e: React.MouseEvent<HTMLElement>) {
     if (showSettings) {
@@ -567,10 +777,19 @@ export function VerticalReader({
 
   const activePage = pages[currentPage];
   const activeErrRetry = errorMap[currentPage] ?? 0;
+  const activeFailed = Boolean(failedMap[currentPage]);
   const activeSrc =
     activePage && activeErrRetry > 0
       ? `${activePage.url}${activePage.url.includes("?") ? "&" : "?"}r=${activeErrRetry}`
       : activePage?.url;
+
+  useEffect(() => {
+    if (!isPaged || !activeSrc || loadedMap[currentPage]) return;
+    const el = pagedImgRef.current;
+    if (el && el.complete && el.naturalWidth > 0) {
+      markPageLoaded(currentPage);
+    }
+  }, [activeSrc, currentPage, isPaged, loadedMap, markPageLoaded]);
 
   const progressPct =
     pages.length > 0 ? Math.round(((currentPage + 1) / pages.length) * 100) : 0;
@@ -759,7 +978,7 @@ export function VerticalReader({
                 </div>
               )}
 
-              {activeErrRetry > 0 && !loadedMap[currentPage] ? (
+              {activeFailed && !loadedMap[currentPage] ? (
                 <button
                   type="button"
                   onClick={(e) => {
@@ -773,16 +992,17 @@ export function VerticalReader({
                 </button>
               ) : (
                 <img
+                  ref={pagedImgRef}
                   key={`${activePage.id}-${activeErrRetry}`}
                   src={activeSrc}
                   alt={`${comic.title} - ${chapter.name} - Trang ${currentPage + 1}`}
+                  width={activePage.width}
+                  height={activePage.height}
+                  loading="eager"
+                  fetchPriority="high"
                   decoding="async"
-                  onLoad={() =>
-                    setLoadedMap((prev) =>
-                      prev[currentPage] ? prev : { ...prev, [currentPage]: true }
-                    )
-                  }
-                  onError={() => retryPageImage(currentPage)}
+                  onLoad={() => markPageLoaded(currentPage)}
+                  onError={() => handleImageError(currentPage)}
                   className={`transition-transform duration-200 ${
                     zoomed
                       ? "w-[175%] max-w-none cursor-zoom-out"
@@ -854,69 +1074,22 @@ export function VerticalReader({
                 style={{ height: "max(64px, calc(env(safe-area-inset-top, 24px) + 44px))" }}
               />
               <div className="flex flex-col" style={{ gap: `${prefs.pageGap}px` }}>
-              {pages.map((page, idx) => {
-                const hasRatio = Boolean(page.width && page.height);
-                const isLoaded = Boolean(loadedMap[idx]);
-                const retryCount = errorMap[idx] ?? 0;
-                const src =
-                  retryCount > 0
-                    ? `${page.url}${page.url.includes("?") ? "&" : "?"}r=${retryCount}`
-                    : page.url;
-
-                return (
-                  <div
+                {pages.map((page, idx) => (
+                  <ReaderPageItem
                     key={page.id}
-                    ref={(el) => {
-                      pageRefs.current[idx] = el;
-                    }}
-                    data-page-idx={idx}
-                    className="kr-page-vis relative w-full bg-zinc-950"
-                    style={
-                      hasRatio && !isLoaded
-                        ? { aspectRatio: `${page.width} / ${page.height}` }
-                        : undefined
-                    }
-                  >
-                    {!isLoaded && (
-                      <div className="absolute inset-0 flex min-h-[200px] items-center justify-center kr-skeleton">
-                        {retryCount > 0 ? (
-                          <button
-                            type="button"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              retryPageImage(idx);
-                            }}
-                            className="z-10 flex items-center gap-1.5 rounded-xl border border-white/15 bg-zinc-900/95 px-3.5 py-2 text-xs font-semibold text-zinc-200 cursor-pointer"
-                          >
-                            <RotateCcw
-                              className="h-3.5 w-3.5 text-rose-400"
-                              aria-hidden="true"
-                            />
-                            <span>Thử lại trang {idx + 1}</span>
-                          </button>
-                        ) : (
-                          <span className="rounded-full bg-black/80 border border-white/10 px-3.5 py-1 text-xs font-mono font-medium text-zinc-300">
-                            Trang {idx + 1}
-                          </span>
-                        )}
-                      </div>
-                    )}
-                    <img
-                      src={src}
-                      alt={`${comic.title} - ${chapter.name} - Trang ${idx + 1}`}
-                      loading={idx < 3 ? "eager" : "lazy"}
-                      decoding="async"
-                      onLoad={() =>
-                        setLoadedMap((prev) =>
-                          prev[idx] ? prev : { ...prev, [idx]: true }
-                        )
-                      }
-                      onError={() => retryPageImage(idx)}
-                      className="block w-full h-auto"
-                    />
-                  </div>
-                );
-              })}
+                    page={page}
+                    idx={idx}
+                    comicTitle={comic.title}
+                    chapterName={chapter.name}
+                    isLoaded={Boolean(loadedMap[idx])}
+                    retryCount={errorMap[idx] ?? 0}
+                    hasFailed={Boolean(failedMap[idx])}
+                    setPageRef={setPageRef}
+                    onMarkLoaded={markPageLoaded}
+                    onImageError={handleImageError}
+                    onManualRetry={retryPageImage}
+                  />
+                ))}
               </div>
             </>
           )}

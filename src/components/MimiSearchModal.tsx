@@ -5,6 +5,7 @@ import Link from "next/link";
 import { BookOpen, Flame, Search, SlidersHorizontal, Tag, Tv, User, X } from "lucide-react";
 import type { ComicSeries, ComicTagMeta } from "@/types/comic";
 import { splitParodies } from "@/lib/reading-storage";
+import { withThumbWidth } from "@/lib/image-url";
 
 interface MimiSearchModalProps {
   comics: ComicSeries[];
@@ -198,10 +199,11 @@ export function MimiSearchModal({
                       <div className="h-16 w-12 shrink-0 overflow-hidden rounded-lg bg-zinc-800">
                         {comic.coverUrl ? (
                           <img
-                            src={comic.coverUrl}
+                            src={withThumbWidth(comic.coverUrl, 260)}
                             alt={comic.title}
                             className="h-full w-full object-cover"
                             loading="lazy"
+                            decoding="async"
                           />
                         ) : (
                           <div className="flex h-full w-full items-center justify-center text-zinc-600">

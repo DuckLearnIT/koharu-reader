@@ -1,25 +1,29 @@
 "use client";
 
+import { memo } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { BookOpen, FolderPlus, Heart, Play } from "lucide-react";
 import type { ComicSeries, ComicTagMeta, ReadingProgress } from "@/types/comic";
 import { splitParodies, toggleFavorite } from "@/lib/reading-storage";
+import { withThumbWidth } from "@/lib/image-url";
 
 interface MimiComicCardProps {
   comic: ComicSeries;
   meta?: ComicTagMeta;
   progress?: ReadingProgress;
   isFavorite: boolean;
+  priority?: boolean;
   onSelectFacet?: (kind: "parody" | "char" | "tag", value: string) => void;
   onOpenAlbumPicker?: (comic: ComicSeries) => void;
 }
 
-export function MimiComicCard({
+export const MimiComicCard = memo(function MimiComicCard({
   comic,
   meta,
   progress,
   isFavorite,
+  priority = false,
   onSelectFacet,
   onOpenAlbumPicker,
 }: MimiComicCardProps) {
@@ -49,9 +53,10 @@ export function MimiComicCard({
       <div className="relative aspect-[3/4] w-full overflow-hidden bg-zinc-900">
         {comic.coverUrl ? (
           <img
-            src={comic.coverUrl}
+            src={withThumbWidth(comic.coverUrl, 440)}
             alt={comic.title}
-            loading="lazy"
+            loading={priority ? "eager" : "lazy"}
+            fetchPriority={priority ? "high" : "low"}
             decoding="async"
             className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-[1.04]"
           />
@@ -208,4 +213,4 @@ export function MimiComicCard({
       </div>
     </Link>
   );
-}
+});
