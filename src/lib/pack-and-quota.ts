@@ -29,12 +29,22 @@ export interface QuotaSnapshot {
   usedThisWeek: number;
   remaining: number;
   isLocked: boolean;
+  isNNN: boolean;
   thisWeekRecords: NutRecord[];
   allRecords: NutRecord[];
 }
 
 export const WEEKLY_NUT_LIMIT = 3;
 export const RESET_HOUR_LOCAL = 9; // 09:00 AM Monday local time
+export const NNN_MONTH_INDEX = 10; // November (0-indexed)
+
+export function isNoNutNovember(now: Date = new Date()): boolean {
+  return now.getMonth() === NNN_MONTH_INDEX;
+}
+
+export function getNnnEndMs(now: Date = new Date()): number {
+  return new Date(now.getFullYear(), NNN_MONTH_INDEX + 1, 1, 0, 0, 0, 0).getTime();
+}
 
 const PACK_STORAGE_KEY = "koharu_reader_pack_v1";
 const NUT_LOG_STORAGE_KEY = "koharu_reader_nut_log_v1";
@@ -113,20 +123,25 @@ export function computeQuotaSnapshot(
 ): QuotaSnapshot {
   const { weekKey, weekStart, nextReset } = getWeekWindow(now);
   const weekStartMs = weekStart.getTime();
-  const nextResetMs = nextReset.getTime();
+  const isNNN = isNoNutNovember(now);
+  const nextResetMs = isNNN ? getNnnEndMs(now) : nextReset.getTime();
   const thisWeekRecords = allRecords.filter(
-    (r) => r.timestamp >= weekStartMs && r.timestamp < nextResetMs
+    (r) => r.timestamp >= weekStartMs && r.timestamp < nextReset.getTime()
   );
   const usedThisWeek = thisWeekRecords.length;
-  const remaining = Math.max(0, WEEKLY_NUT_LIMIT - usedThisWeek);
+  const maxPerWeek = isNNN ? 0 : WEEKLY_NUT_LIMIT;
+  const remaining = isNNN ? 0 : Math.max(0, WEEKLY_NUT_LIMIT - usedThisWeek);
   return {
     weekKey,
     weekStartMs,
     nextResetMs,
-    maxPerWeek: WEEKLY_NUT_LIMIT,
+    maxPerWeek,
     usedThisWeek,
     remaining,
-    isLocked: remaining <= 0,
+    // During No Nut November (month 11), there are 0 nut slots,
+    // but reading remains completely unlocked!
+    isLocked: isNNN ? false : remaining <= 0,
+    isNNN,
     thisWeekRecords,
     allRecords,
   };
@@ -257,7 +272,7 @@ export function recordNutSession(entry: {
   const now = new Date();
   const current = loadNutLog();
   const snap = computeQuotaSnapshot(current, now);
-  if (snap.remaining <= 0) {
+  if (snap.isNNN || snap.remaining <= 0) {
     return snap;
   }
   const rec: NutRecord = {

@@ -17,6 +17,7 @@ import { resolveComicTitle } from "@/lib/reading-storage";
 import { handleCdnImageError, withThumbWidth } from "@/lib/image-url";
 import {
   EMPTY_NUT_LOG,
+  NNN_MONTH_INDEX,
   WEEKLY_NUT_LIMIT,
   computeQuotaSnapshot,
   formatCountdown,
@@ -163,71 +164,118 @@ export function QuotaCalendarSection({
   return (
     <section className="space-y-6">
       {/* Top Quota Summary Card */}
-      <div className="rounded-2xl border border-white/10 bg-zinc-900/60 p-4 sm:p-6 space-y-4">
+      <div
+        className={`rounded-2xl border p-4 sm:p-6 space-y-4 ${
+          snap.isNNN
+            ? "border-amber-500/35 bg-gradient-to-br from-amber-500/10 via-zinc-900/75 to-zinc-900/60"
+            : "border-white/10 bg-zinc-900/60"
+        }`}
+      >
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
-            <h1 className="flex items-center gap-2 text-xl sm:text-2xl font-black uppercase tracking-tight text-white">
+            <h1 className="flex flex-wrap items-center gap-2 text-xl sm:text-2xl font-black uppercase tracking-tight text-white">
               <Calendar className="h-5 w-5 text-[#ff79c6]" aria-hidden="true" />
               <span>Lịch &amp; Hạn Mức Tuần</span>
+              {snap.isNNN && (
+                <span className="rounded-full border border-amber-400/50 bg-amber-500/20 px-2.5 py-0.5 text-[11px] font-black tracking-wider text-amber-300">
+                  NO NUT NOVEMBER
+                </span>
+              )}
             </h1>
-            <p className="text-xs text-zinc-400">
-              Tối đa {WEEKLY_NUT_LIMIT} lượt/tuần · Tự động reset về 3 lượt (không cộng dồn) vào{" "}
-              <strong className="text-zinc-200">09:00 sáng Thứ Hai</strong>
-            </p>
+            {snap.isNNN ? (
+              <p className="mt-0.5 text-xs text-amber-200/90">
+                Tháng 11 là <strong className="text-amber-300">NNN</strong>: 0 lượt nut trong cả
+                tháng, nhưng <strong className="text-white">vẫn được đọc truyện tự do</strong>!
+              </p>
+            ) : (
+              <p className="text-xs text-zinc-400">
+                Tối đa {WEEKLY_NUT_LIMIT} lượt/tuần · Tự động reset về 3 lượt (không cộng dồn) vào{" "}
+                <strong className="text-zinc-200">09:00 sáng Thứ Hai</strong> · Riêng Tháng 11 (NNN)
+                = 0 lượt nhưng vẫn đọc được.
+              </p>
+            )}
           </div>
 
-          <button
-            type="button"
-            onClick={() => {
-              if (!pickComicId && comics[0]) setPickComicId(comics[0].id);
-              setShowLogModal(true);
-            }}
-            disabled={snap.remaining <= 0}
-            className="flex h-10 items-center gap-2 rounded-full bg-[#ff79c6] px-4 text-xs font-black text-zinc-950 shadow-lg hover:bg-[#ff92d0] active:scale-95 transition cursor-pointer disabled:opacity-45"
-          >
-            <Droplets className="h-4 w-4" aria-hidden="true" />
-            <span>Đã xuất (−1 lượt)</span>
-          </button>
+          {snap.isNNN ? (
+            <div className="flex h-10 items-center gap-2 rounded-full border border-amber-500/45 bg-amber-500/15 px-4 text-xs font-black text-amber-300">
+              <ShieldAlert className="h-4 w-4" aria-hidden="true" />
+              <span>NNN · 0 lượt (Chỉ đọc)</span>
+            </div>
+          ) : (
+            <button
+              type="button"
+              onClick={() => {
+                if (!pickComicId && comics[0]) setPickComicId(comics[0].id);
+                setShowLogModal(true);
+              }}
+              disabled={snap.remaining <= 0}
+              className="flex h-10 items-center gap-2 rounded-full bg-[#ff79c6] px-4 text-xs font-black text-zinc-950 shadow-lg hover:bg-[#ff92d0] active:scale-95 transition cursor-pointer disabled:opacity-45"
+            >
+              <Droplets className="h-4 w-4" aria-hidden="true" />
+              <span>Đã xuất (−1 lượt)</span>
+            </button>
+          )}
         </div>
 
         {/* 3-Slot Visual Meter + Countdown */}
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
           <div className="rounded-xl border border-white/10 bg-zinc-950/70 p-3.5 space-y-2.5">
             <div className="flex items-center justify-between text-xs">
-              <span className="font-semibold text-zinc-300">Lượt còn lại tuần này</span>
-              <span className="font-mono text-sm font-black text-[#ff79c6]">
+              <span className="font-semibold text-zinc-300">
+                {snap.isNNN ? "Chế độ Tháng 11 (NNN)" : "Lượt còn lại tuần này"}
+              </span>
+              <span
+                className={`font-mono text-sm font-black ${
+                  snap.isNNN ? "text-amber-300" : "text-[#ff79c6]"
+                }`}
+              >
                 {snap.remaining} / {snap.maxPerWeek}
               </span>
             </div>
-            <div className="grid grid-cols-3 gap-2">
-              {Array.from({ length: snap.maxPerWeek }).map((_, i) => {
-                const used = i < snap.usedThisWeek;
-                return (
-                  <div
-                    key={i}
-                    className={`flex h-9 items-center justify-center rounded-xl border text-xs font-bold ${
-                      used
-                        ? "border-rose-500/40 bg-rose-500/15 text-rose-300 line-through"
-                        : "border-emerald-500/35 bg-emerald-500/15 text-emerald-300"
-                    }`}
-                  >
-                    {used ? `Đã dùng #${i + 1}` : `Còn lượt #${i + 1}`}
-                  </div>
-                );
-              })}
-            </div>
+            {snap.isNNN ? (
+              <div className="flex h-9 items-center justify-center rounded-xl border border-amber-500/35 bg-amber-500/10 px-3 text-xs font-bold text-amber-200">
+                Không có lượt nut trong tháng 11 · Web vẫn mở để đọc
+              </div>
+            ) : (
+              <div className="grid grid-cols-3 gap-2">
+                {Array.from({ length: snap.maxPerWeek }).map((_, i) => {
+                  const used = i < snap.usedThisWeek;
+                  return (
+                    <div
+                      key={i}
+                      className={`flex h-9 items-center justify-center rounded-xl border text-xs font-bold ${
+                        used
+                          ? "border-rose-500/40 bg-rose-500/15 text-rose-300 line-through"
+                          : "border-emerald-500/35 bg-emerald-500/15 text-emerald-300"
+                      }`}
+                    >
+                      {used ? `Đã dùng #${i + 1}` : `Còn lượt #${i + 1}`}
+                    </div>
+                  );
+                })}
+              </div>
+            )}
           </div>
 
           <div className="rounded-xl border border-white/10 bg-zinc-950/70 p-3.5 flex flex-col justify-between gap-1.5">
             <p className="flex items-center gap-1.5 text-xs font-semibold text-zinc-400">
-              <Clock className="h-3.5 w-3.5 text-[#ff79c6]" aria-hidden="true" />
-              <span>Reset 3 lượt mới sau</span>
+              <Clock
+                className={`h-3.5 w-3.5 ${snap.isNNN ? "text-amber-400" : "text-[#ff79c6]"}`}
+                aria-hidden="true"
+              />
+              <span>{snap.isNNN ? "Kết thúc NNN (mở lại lượt) sau" : "Reset 3 lượt mới sau"}</span>
             </p>
-            <p className="font-mono text-xl sm:text-2xl font-black tabular-nums text-white">
+            <p
+              className={`font-mono text-xl sm:text-2xl font-black tabular-nums ${
+                snap.isNNN ? "text-amber-300" : "text-white"
+              }`}
+            >
               {countdownText}
             </p>
             <p className="text-[11px] text-zinc-500">
-              Mốc reset cố định: 09:00 sáng Thứ Hai hàng tuần (không cộng dồn)
+              {snap.isNNN
+                ? "Mở lại hạn mức 3 lượt/tuần vào 00:00 ngày 01/12"
+                : "Mốc reset cố định: 09:00 sáng Thứ Hai hàng tuần (không cộng dồn)"}
             </p>
           </div>
         </div>
@@ -245,8 +293,15 @@ export function QuotaCalendarSection({
             >
               <ChevronLeft className="h-4 w-4" aria-hidden="true" />
             </button>
-            <h2 className="text-sm font-black uppercase tracking-wide text-white">
-              Tháng {viewMonth + 1} / {viewYear}
+            <h2 className="flex items-center gap-2 text-sm font-black uppercase tracking-wide text-white">
+              <span>
+                Tháng {viewMonth + 1} / {viewYear}
+              </span>
+              {viewMonth === NNN_MONTH_INDEX && (
+                <span className="rounded-md border border-amber-500/40 bg-amber-500/15 px-1.5 py-0.5 text-[10px] font-black text-amber-300">
+                  NNN
+                </span>
+              )}
             </h2>
             <button
               type="button"

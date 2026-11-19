@@ -1025,16 +1025,24 @@ export function VerticalReader({
             <button
               type="button"
               onClick={() => setShowNutConfirm(true)}
-              title="Ghi nhận đã xuất (-1 lượt Nut tuần này)"
+              title={
+                quotaSnap.isNNN
+                  ? "No Nut November (Tháng 11) — 0 lượt nut, vẫn được đọc"
+                  : "Ghi nhận đã xuất (-1 lượt Nut tuần này)"
+              }
               className={`flex h-10 items-center gap-1 rounded-xl border px-2.5 text-xs font-bold active:scale-95 transition cursor-pointer ${
-                quotaSnap.remaining <= 1
-                  ? "border-rose-500/50 bg-rose-500/15 text-rose-300 hover:bg-rose-500/25"
-                  : "border-cyan-500/40 bg-cyan-500/10 text-cyan-300 hover:bg-cyan-500/20"
+                quotaSnap.isNNN
+                  ? "border-amber-500/45 bg-amber-500/15 text-amber-300 hover:bg-amber-500/25"
+                  : quotaSnap.remaining <= 1
+                    ? "border-rose-500/50 bg-rose-500/15 text-rose-300 hover:bg-rose-500/25"
+                    : "border-cyan-500/40 bg-cyan-500/10 text-cyan-300 hover:bg-cyan-500/20"
               }`}
             >
               <Droplets className="h-3.5 w-3.5" aria-hidden="true" />
               <span className="font-mono">
-                {quotaSnap.remaining}/{WEEKLY_NUT_LIMIT}
+                {quotaSnap.isNNN
+                  ? "NNN"
+                  : `${quotaSnap.remaining}/${WEEKLY_NUT_LIMIT}`}
               </span>
             </button>
 
@@ -1304,16 +1312,23 @@ export function VerticalReader({
               </div>
             ) : null}
 
-            <button
-              type="button"
-              onClick={() => setShowNutConfirm(true)}
-              className="flex h-11 w-full items-center justify-center gap-2 rounded-xl border border-cyan-500/35 bg-cyan-500/10 px-4 text-xs font-bold text-cyan-200 hover:bg-cyan-500/20 active:scale-[0.98] transition cursor-pointer"
-            >
-              <Droplets className="h-4 w-4 text-cyan-400" aria-hidden="true" />
-              <span>
-                Đã xuất với bộ này (−1 lượt · Còn {quotaSnap.remaining}/{WEEKLY_NUT_LIMIT})
-              </span>
-            </button>
+            {quotaSnap.isNNN ? (
+              <div className="flex h-11 w-full items-center justify-center gap-2 rounded-xl border border-amber-500/35 bg-amber-500/10 px-4 text-xs font-bold text-amber-200">
+                <ShieldAlert className="h-4 w-4 text-amber-400" aria-hidden="true" />
+                <span>Tháng 11 (NNN) · 0 lượt nut — Vẫn đọc tự do</span>
+              </div>
+            ) : (
+              <button
+                type="button"
+                onClick={() => setShowNutConfirm(true)}
+                className="flex h-11 w-full items-center justify-center gap-2 rounded-xl border border-cyan-500/35 bg-cyan-500/10 px-4 text-xs font-bold text-cyan-200 hover:bg-cyan-500/20 active:scale-[0.98] transition cursor-pointer"
+              >
+                <Droplets className="h-4 w-4 text-cyan-400" aria-hidden="true" />
+                <span>
+                  Đã xuất với bộ này (−1 lượt · Còn {quotaSnap.remaining}/{WEEKLY_NUT_LIMIT})
+                </span>
+              </button>
+            )}
 
             <div className="flex gap-2.5">
               {prevChapter && (
@@ -1425,19 +1440,26 @@ export function VerticalReader({
               </div>
             ) : null}
 
-            <button
-              type="button"
-              onClick={() => {
-                setShowEndOverlay(false);
-                setShowNutConfirm(true);
-              }}
-              className="flex h-10 w-full items-center justify-center gap-1.5 rounded-xl border border-cyan-500/35 bg-cyan-500/10 text-xs font-bold text-cyan-200 hover:bg-cyan-500/20 cursor-pointer"
-            >
-              <Droplets className="h-3.5 w-3.5 text-cyan-400" aria-hidden="true" />
-              <span>
-                Đã xuất (−1 · Còn {quotaSnap.remaining}/{WEEKLY_NUT_LIMIT})
-              </span>
-            </button>
+            {quotaSnap.isNNN ? (
+              <div className="flex h-10 w-full items-center justify-center gap-1.5 rounded-xl border border-amber-500/35 bg-amber-500/10 text-xs font-bold text-amber-200">
+                <ShieldAlert className="h-3.5 w-3.5 text-amber-400" aria-hidden="true" />
+                <span>Tháng 11 (NNN) · 0 lượt nut</span>
+              </div>
+            ) : (
+              <button
+                type="button"
+                onClick={() => {
+                  setShowEndOverlay(false);
+                  setShowNutConfirm(true);
+                }}
+                className="flex h-10 w-full items-center justify-center gap-1.5 rounded-xl border border-cyan-500/35 bg-cyan-500/10 text-xs font-bold text-cyan-200 hover:bg-cyan-500/20 cursor-pointer"
+              >
+                <Droplets className="h-3.5 w-3.5 text-cyan-400" aria-hidden="true" />
+                <span>
+                  Đã xuất (−1 · Còn {quotaSnap.remaining}/{WEEKLY_NUT_LIMIT})
+                </span>
+              </button>
+            )}
 
             <div className="grid grid-cols-2 gap-2">
               <button
@@ -1616,7 +1638,7 @@ export function VerticalReader({
         </div>
       )}
 
-      {/* Confirm -1 Nut Modal */}
+      {/* Confirm -1 Nut Modal (or No Nut November notice) */}
       {showNutConfirm && (
         <div
           onClick={() => setShowNutConfirm(false)}
@@ -1626,90 +1648,137 @@ export function VerticalReader({
             onClick={(e) => e.stopPropagation()}
             className="w-full max-w-sm rounded-3xl border border-white/15 bg-[#121217] p-5 space-y-4 shadow-2xl"
           >
-            <div className="flex items-start justify-between gap-2">
-              <div className="flex items-center gap-2.5">
-                <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-cyan-500/15 border border-cyan-500/35 text-cyan-300">
-                  <Droplets className="h-5 w-5" aria-hidden="true" />
+            {quotaSnap.isNNN ? (
+              <>
+                <div className="flex items-start justify-between gap-2">
+                  <div className="flex items-center gap-2.5">
+                    <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-amber-500/15 border border-amber-500/40 text-amber-300">
+                      <ShieldAlert className="h-5 w-5" aria-hidden="true" />
+                    </div>
+                    <div>
+                      <h2 className="text-sm font-black text-amber-300">
+                        No Nut November (Tháng 11)
+                      </h2>
+                      <p className="text-[11px] text-zinc-400">
+                        Hạn mức tháng 11: <strong className="text-white">0 / 0 lượt</strong>
+                      </p>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setShowNutConfirm(false)}
+                    aria-label="Đóng"
+                    className="flex h-8 w-8 items-center justify-center rounded-full bg-zinc-800 text-zinc-300 hover:text-white cursor-pointer"
+                  >
+                    <X className="h-4 w-4" aria-hidden="true" />
+                  </button>
                 </div>
-                <div>
-                  <h2 className="text-sm font-black text-white">Xác nhận đã xuất (−1)</h2>
-                  <p className="text-[11px] text-zinc-400">
-                    Còn lại tuần này:{" "}
-                    <strong className="text-white">
-                      {quotaSnap.remaining} → {Math.max(0, quotaSnap.remaining - 1)}/
-                      {WEEKLY_NUT_LIMIT}
-                    </strong>
-                  </p>
-                </div>
-              </div>
-              <button
-                type="button"
-                onClick={() => setShowNutConfirm(false)}
-                aria-label="Đóng"
-                className="flex h-8 w-8 items-center justify-center rounded-full bg-zinc-800 text-zinc-300 hover:text-white cursor-pointer"
-              >
-                <X className="h-4 w-4" aria-hidden="true" />
-              </button>
-            </div>
 
-            <div className="flex items-center gap-3 rounded-xl border border-white/10 bg-zinc-900/80 p-2.5">
-              <div className="h-14 w-10 shrink-0 overflow-hidden rounded-lg bg-zinc-800">
-                {comic.coverUrl && (
-                  <img
-                    src={withThumbWidth(comic.coverUrl, 180)}
-                    alt={displayTitle}
-                    referrerPolicy="no-referrer"
-                    onError={(e) => handleCdnImageError(e, comic.coverUrl, 180)}
-                    className="h-full w-full object-cover"
-                  />
+                <div className="rounded-xl border border-amber-500/35 bg-amber-500/10 p-3.5 text-xs leading-relaxed text-amber-100">
+                  Riêng <strong>Tháng 11 hàng năm (NNN)</strong> sẽ không có lượt nut nào cả,
+                  nhưng web <strong>không bị khóa</strong> — bạn vẫn được đọc truyện bình thường!
+                  Hạn mức 3 lượt/tuần sẽ tự mở lại từ <strong>00:00 ngày 01/12</strong>.
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() => setShowNutConfirm(false)}
+                  className="h-11 w-full rounded-xl bg-amber-400 text-xs font-black text-zinc-950 hover:bg-amber-300 cursor-pointer"
+                >
+                  Giữ vững kỷ luật · Tiếp tục đọc
+                </button>
+              </>
+            ) : (
+              <>
+                <div className="flex items-start justify-between gap-2">
+                  <div className="flex items-center gap-2.5">
+                    <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-cyan-500/15 border border-cyan-500/35 text-cyan-300">
+                      <Droplets className="h-5 w-5" aria-hidden="true" />
+                    </div>
+                    <div>
+                      <h2 className="text-sm font-black text-white">Xác nhận đã xuất (−1)</h2>
+                      <p className="text-[11px] text-zinc-400">
+                        Còn lại tuần này:{" "}
+                        <strong className="text-white">
+                          {quotaSnap.remaining} → {Math.max(0, quotaSnap.remaining - 1)}/
+                          {WEEKLY_NUT_LIMIT}
+                        </strong>
+                      </p>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setShowNutConfirm(false)}
+                    aria-label="Đóng"
+                    className="flex h-8 w-8 items-center justify-center rounded-full bg-zinc-800 text-zinc-300 hover:text-white cursor-pointer"
+                  >
+                    <X className="h-4 w-4" aria-hidden="true" />
+                  </button>
+                </div>
+
+                <div className="flex items-center gap-3 rounded-xl border border-white/10 bg-zinc-900/80 p-2.5">
+                  <div className="h-14 w-10 shrink-0 overflow-hidden rounded-lg bg-zinc-800">
+                    {comic.coverUrl && (
+                      <img
+                        src={withThumbWidth(comic.coverUrl, 180)}
+                        alt={displayTitle}
+                        referrerPolicy="no-referrer"
+                        onError={(e) => handleCdnImageError(e, comic.coverUrl, 180)}
+                        className="h-full w-full object-cover"
+                      />
+                    )}
+                  </div>
+                  <div className="min-w-0 flex-1">
+                    <p className="line-clamp-2 text-xs font-bold text-white">{displayTitle}</p>
+                    <p className="truncate text-[11px] text-[#ff79c6]">{chapter.name}</p>
+                  </div>
+                </div>
+
+                {quotaSnap.remaining <= 1 && (
+                  <div className="flex items-start gap-2 rounded-xl border border-rose-500/40 bg-rose-500/15 p-3 text-xs text-rose-200">
+                    <ShieldAlert
+                      className="h-4 w-4 shrink-0 text-rose-400 mt-0.5"
+                      aria-hidden="true"
+                    />
+                    <span>
+                      Đây là <strong>lượt cuối cùng</strong> trong tuần! Ngay sau khi xác nhận,
+                      toàn bộ web sẽ tự động khóa cho đến <strong>09:00 sáng Thứ Hai</strong>.
+                    </span>
+                  </div>
                 )}
-              </div>
-              <div className="min-w-0 flex-1">
-                <p className="line-clamp-2 text-xs font-bold text-white">{displayTitle}</p>
-                <p className="truncate text-[11px] text-[#ff79c6]">{chapter.name}</p>
-              </div>
-            </div>
 
-            {quotaSnap.remaining <= 1 && (
-              <div className="flex items-start gap-2 rounded-xl border border-rose-500/40 bg-rose-500/15 p-3 text-xs text-rose-200">
-                <ShieldAlert className="h-4 w-4 shrink-0 text-rose-400 mt-0.5" aria-hidden="true" />
-                <span>
-                  Đây là <strong>lượt cuối cùng</strong> trong tuần! Ngay sau khi xác nhận,
-                  toàn bộ web sẽ tự động khóa cho đến <strong>09:00 sáng Thứ Hai</strong>.
-                </span>
-              </div>
+                <div className="grid grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setShowNutConfirm(false)}
+                    className="h-11 rounded-xl border border-white/10 bg-zinc-900 text-xs font-bold text-zinc-300 hover:text-white cursor-pointer"
+                  >
+                    Hủy
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const nextRem = Math.max(0, quotaSnap.remaining - 1);
+                      recordNutSession({
+                        comicId: comic.id,
+                        comicTitle: displayTitle,
+                        coverUrl: comic.coverUrl,
+                        chapterId: chapter.id,
+                        chapterName: chapter.name,
+                      });
+                      setShowNutConfirm(false);
+                      showToast(
+                        `Đã ghi nhận! Còn ${nextRem}/${WEEKLY_NUT_LIMIT} lượt tuần này`,
+                        2800
+                      );
+                    }}
+                    className="h-11 rounded-xl bg-[#ff79c6] text-xs font-black text-zinc-950 hover:bg-[#ff92d0] cursor-pointer"
+                  >
+                    Xác nhận −1 Nut
+                  </button>
+                </div>
+              </>
             )}
-
-            <div className="grid grid-cols-2 gap-2">
-              <button
-                type="button"
-                onClick={() => setShowNutConfirm(false)}
-                className="h-11 rounded-xl border border-white/10 bg-zinc-900 text-xs font-bold text-zinc-300 hover:text-white cursor-pointer"
-              >
-                Hủy
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  const nextRem = Math.max(0, quotaSnap.remaining - 1);
-                  recordNutSession({
-                    comicId: comic.id,
-                    comicTitle: displayTitle,
-                    coverUrl: comic.coverUrl,
-                    chapterId: chapter.id,
-                    chapterName: chapter.name,
-                  });
-                  setShowNutConfirm(false);
-                  showToast(
-                    `Đã ghi nhận! Còn ${nextRem}/${WEEKLY_NUT_LIMIT} lượt tuần này`,
-                    2800
-                  );
-                }}
-                className="h-11 rounded-xl bg-[#ff79c6] text-xs font-black text-zinc-950 hover:bg-[#ff92d0] cursor-pointer"
-              >
-                Xác nhận −1 Nut
-              </button>
-            </div>
           </div>
         </div>
       )}

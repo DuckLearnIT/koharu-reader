@@ -673,12 +673,14 @@ export function LibraryView({
                 </span>
                 <span
                   className={`rounded-full px-2 py-0.5 text-[10px] font-mono font-bold ${
-                    quotaSnap.remaining <= 1
-                      ? "bg-rose-500/20 text-rose-300"
-                      : "bg-zinc-800 text-zinc-300"
+                    quotaSnap.isNNN
+                      ? "bg-amber-500/20 text-amber-300"
+                      : quotaSnap.remaining <= 1
+                        ? "bg-rose-500/20 text-rose-300"
+                        : "bg-zinc-800 text-zinc-300"
                   }`}
                 >
-                  {quotaSnap.remaining}/{WEEKLY_NUT_LIMIT}
+                  {quotaSnap.isNNN ? "NNN" : `${quotaSnap.remaining}/${WEEKLY_NUT_LIMIT}`}
                 </span>
               </button>
               <button
@@ -893,16 +895,27 @@ export function LibraryView({
                 <button
                   type="button"
                   onClick={() => setSection("calendar")}
-                  title="Lịch & Hạn mức tuần (T2 09:00 reset)"
+                  title={
+                    quotaSnap.isNNN
+                      ? "No Nut November (Tháng 11) — 0 lượt nut, vẫn được đọc"
+                      : "Lịch & Hạn mức tuần (T2 09:00 reset)"
+                  }
                   className={`flex h-9 items-center gap-1.5 rounded-full border px-2.5 text-xs font-bold transition cursor-pointer ${
                     section === "calendar"
                       ? "border-cyan-400/60 bg-cyan-500/20 text-cyan-200"
-                      : "border-white/10 bg-zinc-900 text-zinc-200 hover:border-cyan-400/40 hover:text-cyan-300"
+                      : quotaSnap.isNNN
+                        ? "border-amber-500/40 bg-amber-500/10 text-amber-300 hover:border-amber-400/70"
+                        : "border-white/10 bg-zinc-900 text-zinc-200 hover:border-cyan-400/40 hover:text-cyan-300"
                   }`}
                 >
-                  <Calendar className="h-3.5 w-3.5 text-cyan-400" aria-hidden="true" />
+                  <Calendar
+                    className={`h-3.5 w-3.5 ${
+                      quotaSnap.isNNN ? "text-amber-400" : "text-cyan-400"
+                    }`}
+                    aria-hidden="true"
+                  />
                   <span className="font-mono text-[11px]">
-                    {quotaSnap.remaining}/{WEEKLY_NUT_LIMIT}
+                    {quotaSnap.isNNN ? "NNN" : `${quotaSnap.remaining}/${WEEKLY_NUT_LIMIT}`}
                   </span>
                 </button>
 
