@@ -16,19 +16,24 @@ import {
   ArrowLeft,
   ArrowUpToLine,
   BookOpen,
+  Check,
   ChevronDown,
   ChevronLeft,
   ChevronRight,
+  Droplets,
   GalleryVerticalEnd,
   Grid2x2,
   Heart,
+  Layers,
   List,
   Maximize2,
   Minimize2,
   Pause,
   Play,
   RotateCcw,
+  ShieldAlert,
   SlidersHorizontal,
+  X,
   ZoomIn,
   ZoomOut,
 } from "lucide-react";
@@ -50,7 +55,24 @@ import {
   toggleFavorite,
   type ReaderPrefs,
 } from "@/lib/reading-storage";
-import { DIRECT_GOOGLE_CDN_ENABLED, toReaderImageUrl } from "@/lib/image-url";
+import {
+  DIRECT_GOOGLE_CDN_ENABLED,
+  handleCdnImageError,
+  toReaderImageUrl,
+  withThumbWidth,
+} from "@/lib/image-url";
+import {
+  EMPTY_NUT_LOG,
+  EMPTY_PACK,
+  WEEKLY_NUT_LIMIT,
+  computeQuotaSnapshot,
+  loadNutLog,
+  loadPack,
+  recordNutSession,
+  removeFromPack,
+  removePackByChapter,
+  subscribePackQuota,
+} from "@/lib/pack-and-quota";
 const ChapterDrawer = dynamic(
   () => import("@/components/ReaderDrawers").then((m) => m.ChapterDrawer),
   { ssr: false }
@@ -185,6 +207,8 @@ export function VerticalReader({
   const [showChapters, setShowChapters] = useState(false);
   const [showPageGrid, setShowPageGrid] = useState(false);
   const [showEndOverlay, setShowEndOverlay] = useState(false);
+  const [showPackDrawer, setShowPackDrawer] = useState(false);
+  const [showNutConfirm, setShowNutConfirm] = useState(false);
   const [currentPage, setCurrentPage] = useState(0);
   const [loadedMap, setLoadedMap] = useState<Record<number, boolean>>({});
   const [errorMap, setErrorMap] = useState<Record<number, number>>({});
@@ -215,7 +239,61 @@ export function VerticalReader({
     loadAllComicMeta,
     () => EMPTY_COMIC_META
   );
+  const packItems = useSyncExternalStore(
+    subscribePackQuota,
+    loadPack,
+    () => EMPTY_PACK
+  );
+  const nutLog = useSyncExternalStore(
+    subscribePackQuota,
+    loadNutLog,
+    () => EMPTY_NUT_LOG
+  );
+  const quotaSnap = useMemo(() => computeQuotaSnapshot(nutLog), [nutLog]);
+
+  const packQueryActive = useSyncExternalStore(
+    () => () => {},
+    () => {
+      try {
+        return new URLSearchParams(window.location.search).get("pack") === "1";
+      } catch {
+        return false;
+      }
+    },
+    () => false
+  );
+
   const displayTitle = resolveComicTitle(comic, metaMap);
+
+  const currentPackIndex = useMemo(
+    () => packItems.findIndex((p) => p.comicId === comic.id && p.chapterId === chapter.id),
+    [packItems, comic.id, chapter.id]
+  );
+  const isPackMode = currentPackIndex >= 0 || (packQueryActive && packItems.length > 0);
+  const nextPackItem = useMemo(() => {
+    if (packItems.length === 0) return null;
+    if (currentPackIndex >= 0) {
+      if (currentPackIndex + 1 < packItems.length) {
+        return packItems[currentPackIndex + 1];
+      }
+      return packItems.length > 1 ? packItems[0] : null;
+    }
+    return packItems[0];
+  }, [packItems, currentPackIndex]);
+
+  const handleFinishPackTab = useCallback(() => {
+    const next = nextPackItem;
+    removePackByChapter(comic.id, chapter.id);
+    setShowEndOverlay(false);
+    setShowPackDrawer(false);
+    if (next && !(next.comicId === comic.id && next.chapterId === chapter.id)) {
+      router.push(
+        `/read/${encodeURIComponent(next.comicId)}/${encodeURIComponent(next.chapterId)}?pack=1`
+      );
+    } else {
+      router.push("/");
+    }
+  }, [chapter.id, comic.id, nextPackItem, router]);
 
   const isFavorite = Boolean(favorites[comic.id]);
   const readChapterIds = useMemo(
@@ -225,7 +303,13 @@ export function VerticalReader({
 
   const isPaged = prefs.readingMode !== "vertical";
   const isRtl = prefs.readingMode === "paged-rtl";
-  const anyModalOpen = showSettings || showChapters || showPageGrid || showEndOverlay;
+  const anyModalOpen =
+    showSettings ||
+    showChapters ||
+    showPageGrid ||
+    showEndOverlay ||
+    showPackDrawer ||
+    showNutConfirm;
 
   const pageRefs = useRef<Array<HTMLDivElement | null>>([]);
   const pagedImgRef = useRef<HTMLImageElement | null>(null);
@@ -663,6 +747,8 @@ export function VerticalReader({
         setShowChapters(false);
         setShowPageGrid(false);
         setShowEndOverlay(false);
+        setShowPackDrawer(false);
+        setShowNutConfirm(false);
         return;
       }
       if (anyModalOpen) return;
@@ -921,6 +1007,37 @@ export function VerticalReader({
 
           {/* Right Quick Actions */}
           <div className="flex shrink-0 items-center gap-1">
+            {packItems.length > 0 && (
+              <button
+                type="button"
+                onClick={() => setShowPackDrawer(true)}
+                title="Mở danh sách Tab trong Pack"
+                className="flex h-10 items-center gap-1 rounded-xl border border-[#ff79c6]/45 bg-[#ff79c6]/15 px-2.5 text-xs font-bold text-[#ff79c6] hover:bg-[#ff79c6]/25 active:scale-95 transition cursor-pointer"
+              >
+                <Layers className="h-3.5 w-3.5" aria-hidden="true" />
+                <span className="font-mono">
+                  {currentPackIndex >= 0 ? `${currentPackIndex + 1}/` : ""}
+                  {packItems.length}
+                </span>
+              </button>
+            )}
+
+            <button
+              type="button"
+              onClick={() => setShowNutConfirm(true)}
+              title="Ghi nhận đã xuất (-1 lượt Nut tuần này)"
+              className={`flex h-10 items-center gap-1 rounded-xl border px-2.5 text-xs font-bold active:scale-95 transition cursor-pointer ${
+                quotaSnap.remaining <= 1
+                  ? "border-rose-500/50 bg-rose-500/15 text-rose-300 hover:bg-rose-500/25"
+                  : "border-cyan-500/40 bg-cyan-500/10 text-cyan-300 hover:bg-cyan-500/20"
+              }`}
+            >
+              <Droplets className="h-3.5 w-3.5" aria-hidden="true" />
+              <span className="font-mono">
+                {quotaSnap.remaining}/{WEEKLY_NUT_LIMIT}
+              </span>
+            </button>
+
             <button
               type="button"
               onClick={quickToggleMode}
@@ -1152,21 +1269,51 @@ export function VerticalReader({
               Hết {chapter.name}
             </p>
 
+            {isPackMode && (
+              <button
+                type="button"
+                onClick={handleFinishPackTab}
+                className="flex min-h-13 w-full items-center justify-center gap-2 rounded-2xl bg-[#ff79c6] px-5 py-3 text-sm font-black text-zinc-950 shadow-lg shadow-[#ff79c6]/25 hover:bg-[#ff92d0] active:scale-[0.98] transition cursor-pointer"
+              >
+                <Check className="h-5 w-5 shrink-0" aria-hidden="true" />
+                <span className="truncate">
+                  {nextPackItem
+                    ? `Xong & Đóng tab → ${nextPackItem.comicTitle} (${nextPackItem.chapterName})`
+                    : "Hoàn thành Pack (Đóng tab cuối)"}
+                </span>
+              </button>
+            )}
+
             {nextChapter ? (
               <Link
                 href={`/read/${encodeURIComponent(comic.id)}/${encodeURIComponent(
                   nextChapter.id
                 )}`}
-                className="flex h-13 w-full items-center justify-center gap-2 rounded-2xl bg-rose-600 px-5 text-sm font-bold text-white shadow-lg shadow-rose-950/50 active:scale-[0.98] transition"
+                className={`flex h-13 w-full items-center justify-center gap-2 rounded-2xl px-5 text-sm font-bold active:scale-[0.98] transition ${
+                  isPackMode
+                    ? "border border-white/15 bg-zinc-900 text-zinc-100 hover:border-[#ff79c6]/40"
+                    : "bg-rose-600 text-white shadow-lg shadow-rose-950/50"
+                }`}
               >
                 <span className="truncate">Đọc tiếp: {nextChapter.name}</span>
                 <ChevronRight className="h-5 w-5 shrink-0" aria-hidden="true" />
               </Link>
-            ) : (
+            ) : !isPackMode ? (
               <div className="rounded-2xl border border-zinc-800 bg-zinc-900/70 p-4 text-sm text-zinc-300">
                 Bạn đã đọc đến chương mới nhất!
               </div>
-            )}
+            ) : null}
+
+            <button
+              type="button"
+              onClick={() => setShowNutConfirm(true)}
+              className="flex h-11 w-full items-center justify-center gap-2 rounded-xl border border-cyan-500/35 bg-cyan-500/10 px-4 text-xs font-bold text-cyan-200 hover:bg-cyan-500/20 active:scale-[0.98] transition cursor-pointer"
+            >
+              <Droplets className="h-4 w-4 text-cyan-400" aria-hidden="true" />
+              <span>
+                Đã xuất với bộ này (−1 lượt · Còn {quotaSnap.remaining}/{WEEKLY_NUT_LIMIT})
+              </span>
+            </button>
 
             <div className="flex gap-2.5">
               {prevChapter && (
@@ -1243,21 +1390,54 @@ export function VerticalReader({
               <h2 className="mt-1 text-base font-bold text-white">{displayTitle}</h2>
             </div>
 
+            {isPackMode && (
+              <button
+                type="button"
+                onClick={handleFinishPackTab}
+                className="flex min-h-12 w-full items-center justify-center gap-2 rounded-2xl bg-[#ff79c6] px-4 py-2.5 text-sm font-black text-zinc-950 shadow-lg shadow-[#ff79c6]/25 active:scale-95 transition cursor-pointer"
+              >
+                <Check className="h-4 w-4 shrink-0" aria-hidden="true" />
+                <span className="truncate">
+                  {nextPackItem
+                    ? `Xong & Đóng tab → ${nextPackItem.comicTitle}`
+                    : "Hoàn thành Pack (Đóng tab cuối)"}
+                </span>
+              </button>
+            )}
+
             {nextChapter ? (
               <Link
                 href={`/read/${encodeURIComponent(comic.id)}/${encodeURIComponent(
                   nextChapter.id
                 )}`}
-                className="flex h-12 w-full items-center justify-center gap-2 rounded-2xl bg-rose-600 px-4 text-sm font-bold text-white shadow-lg shadow-rose-950/50 active:scale-95 transition"
+                className={`flex h-12 w-full items-center justify-center gap-2 rounded-2xl px-4 text-sm font-bold active:scale-95 transition ${
+                  isPackMode
+                    ? "border border-zinc-700 bg-zinc-900 text-zinc-100"
+                    : "bg-rose-600 text-white shadow-lg shadow-rose-950/50"
+                }`}
               >
                 <span className="truncate">Đọc tiếp: {nextChapter.name}</span>
                 <ChevronRight className="h-4 w-4 shrink-0" aria-hidden="true" />
               </Link>
-            ) : (
+            ) : !isPackMode ? (
               <div className="rounded-2xl border border-zinc-800 bg-zinc-900 p-3 text-xs text-zinc-300">
                 Bạn đã đọc đến chương mới nhất!
               </div>
-            )}
+            ) : null}
+
+            <button
+              type="button"
+              onClick={() => {
+                setShowEndOverlay(false);
+                setShowNutConfirm(true);
+              }}
+              className="flex h-10 w-full items-center justify-center gap-1.5 rounded-xl border border-cyan-500/35 bg-cyan-500/10 text-xs font-bold text-cyan-200 hover:bg-cyan-500/20 cursor-pointer"
+            >
+              <Droplets className="h-3.5 w-3.5 text-cyan-400" aria-hidden="true" />
+              <span>
+                Đã xuất (−1 · Còn {quotaSnap.remaining}/{WEEKLY_NUT_LIMIT})
+              </span>
+            </button>
 
             <div className="grid grid-cols-2 gap-2">
               <button
@@ -1313,6 +1493,225 @@ export function VerticalReader({
           onChange={updatePrefs}
           onClose={() => setShowSettings(false)}
         />
+      )}
+
+      {/* Pack Tabs Drawer (Switch / Close Tabs) */}
+      {showPackDrawer && (
+        <div
+          onClick={() => setShowPackDrawer(false)}
+          className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/75 p-0 sm:p-4 backdrop-blur-sm"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="flex max-h-[80dvh] w-full max-w-md flex-col overflow-hidden rounded-t-3xl sm:rounded-3xl border border-white/10 bg-[#121217] shadow-2xl"
+          >
+            <div className="flex items-center justify-between border-b border-white/10 px-4 py-3.5">
+              <div className="flex items-center gap-2">
+                <Layers className="h-4 w-4 text-[#ff79c6]" aria-hidden="true" />
+                <h2 className="text-sm font-black text-white">
+                  Tab trong Pack ({packItems.length})
+                </h2>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowPackDrawer(false)}
+                aria-label="Đóng"
+                className="flex h-8 w-8 items-center justify-center rounded-full bg-zinc-800 text-zinc-300 hover:text-white cursor-pointer"
+              >
+                <X className="h-4 w-4" aria-hidden="true" />
+              </button>
+            </div>
+
+            <div className="flex-1 overflow-y-auto p-3 space-y-2">
+              {packItems.length === 0 ? (
+                <p className="py-8 text-center text-xs text-zinc-500">
+                  Pack hiện đang trống.
+                </p>
+              ) : (
+                packItems.map((item, idx) => {
+                  const isCurrent =
+                    item.comicId === comic.id && item.chapterId === chapter.id;
+                  return (
+                    <div
+                      key={item.id}
+                      className={`flex items-center gap-2.5 rounded-xl border p-2 transition ${
+                        isCurrent
+                          ? "border-[#ff79c6] bg-[#ff79c6]/12"
+                          : "border-white/10 bg-zinc-900/70"
+                      }`}
+                    >
+                      <span className="w-5 text-center font-mono text-[11px] font-bold text-[#ff79c6]">
+                        {idx + 1}
+                      </span>
+                      <Link
+                        href={`/read/${encodeURIComponent(item.comicId)}/${encodeURIComponent(
+                          item.chapterId
+                        )}?pack=1`}
+                        onClick={() => setShowPackDrawer(false)}
+                        className="flex min-w-0 flex-1 items-center gap-2.5"
+                      >
+                        <div className="h-11 w-8 shrink-0 overflow-hidden rounded bg-zinc-800">
+                          {item.coverUrl && (
+                            <img
+                              src={withThumbWidth(item.coverUrl, 180)}
+                              alt={item.comicTitle}
+                              loading="lazy"
+                              referrerPolicy="no-referrer"
+                              onError={(e) => handleCdnImageError(e, item.coverUrl, 180)}
+                              className="h-full w-full object-cover"
+                            />
+                          )}
+                        </div>
+                        <div className="min-w-0 flex-1">
+                          <p
+                            className={`truncate text-xs font-bold ${
+                              isCurrent ? "text-[#ff79c6]" : "text-zinc-100"
+                            }`}
+                          >
+                            {item.comicTitle}
+                          </p>
+                          <p className="truncate text-[11px] text-zinc-400">
+                            {item.chapterName}
+                            {isCurrent ? " · Đang đọc" : ""}
+                          </p>
+                        </div>
+                      </Link>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (isCurrent) {
+                            handleFinishPackTab();
+                          } else {
+                            removeFromPack(item.id);
+                          }
+                        }}
+                        title={isCurrent ? "Đóng tab đang đọc & sang tab kế" : "Đóng tab này"}
+                        className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-zinc-400 hover:bg-rose-500/20 hover:text-rose-300 cursor-pointer"
+                      >
+                        <X className="h-4 w-4" aria-hidden="true" />
+                      </button>
+                    </div>
+                  );
+                })
+              )}
+            </div>
+
+            {isPackMode && (
+              <div className="border-t border-white/10 p-3">
+                <button
+                  type="button"
+                  onClick={handleFinishPackTab}
+                  className="flex h-11 w-full items-center justify-center gap-2 rounded-xl bg-[#ff79c6] px-4 text-xs font-black text-zinc-950 hover:bg-[#ff92d0] cursor-pointer"
+                >
+                  <Check className="h-4 w-4" aria-hidden="true" />
+                  <span>
+                    {nextPackItem
+                      ? `Đóng tab này & sang: ${nextPackItem.comicTitle}`
+                      : "Đóng tab cuối & về Thư viện"}
+                  </span>
+                </button>
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* Confirm -1 Nut Modal */}
+      {showNutConfirm && (
+        <div
+          onClick={() => setShowNutConfirm(false)}
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4 backdrop-blur-sm"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-sm rounded-3xl border border-white/15 bg-[#121217] p-5 space-y-4 shadow-2xl"
+          >
+            <div className="flex items-start justify-between gap-2">
+              <div className="flex items-center gap-2.5">
+                <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-cyan-500/15 border border-cyan-500/35 text-cyan-300">
+                  <Droplets className="h-5 w-5" aria-hidden="true" />
+                </div>
+                <div>
+                  <h2 className="text-sm font-black text-white">Xác nhận đã xuất (−1)</h2>
+                  <p className="text-[11px] text-zinc-400">
+                    Còn lại tuần này:{" "}
+                    <strong className="text-white">
+                      {quotaSnap.remaining} → {Math.max(0, quotaSnap.remaining - 1)}/
+                      {WEEKLY_NUT_LIMIT}
+                    </strong>
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowNutConfirm(false)}
+                aria-label="Đóng"
+                className="flex h-8 w-8 items-center justify-center rounded-full bg-zinc-800 text-zinc-300 hover:text-white cursor-pointer"
+              >
+                <X className="h-4 w-4" aria-hidden="true" />
+              </button>
+            </div>
+
+            <div className="flex items-center gap-3 rounded-xl border border-white/10 bg-zinc-900/80 p-2.5">
+              <div className="h-14 w-10 shrink-0 overflow-hidden rounded-lg bg-zinc-800">
+                {comic.coverUrl && (
+                  <img
+                    src={withThumbWidth(comic.coverUrl, 180)}
+                    alt={displayTitle}
+                    referrerPolicy="no-referrer"
+                    onError={(e) => handleCdnImageError(e, comic.coverUrl, 180)}
+                    className="h-full w-full object-cover"
+                  />
+                )}
+              </div>
+              <div className="min-w-0 flex-1">
+                <p className="line-clamp-2 text-xs font-bold text-white">{displayTitle}</p>
+                <p className="truncate text-[11px] text-[#ff79c6]">{chapter.name}</p>
+              </div>
+            </div>
+
+            {quotaSnap.remaining <= 1 && (
+              <div className="flex items-start gap-2 rounded-xl border border-rose-500/40 bg-rose-500/15 p-3 text-xs text-rose-200">
+                <ShieldAlert className="h-4 w-4 shrink-0 text-rose-400 mt-0.5" aria-hidden="true" />
+                <span>
+                  Đây là <strong>lượt cuối cùng</strong> trong tuần! Ngay sau khi xác nhận,
+                  toàn bộ web sẽ tự động khóa cho đến <strong>09:00 sáng Thứ Hai</strong>.
+                </span>
+              </div>
+            )}
+
+            <div className="grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                onClick={() => setShowNutConfirm(false)}
+                className="h-11 rounded-xl border border-white/10 bg-zinc-900 text-xs font-bold text-zinc-300 hover:text-white cursor-pointer"
+              >
+                Hủy
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  const nextRem = Math.max(0, quotaSnap.remaining - 1);
+                  recordNutSession({
+                    comicId: comic.id,
+                    comicTitle: displayTitle,
+                    coverUrl: comic.coverUrl,
+                    chapterId: chapter.id,
+                    chapterName: chapter.name,
+                  });
+                  setShowNutConfirm(false);
+                  showToast(
+                    `Đã ghi nhận! Còn ${nextRem}/${WEEKLY_NUT_LIMIT} lượt tuần này`,
+                    2800
+                  );
+                }}
+                className="h-11 rounded-xl bg-[#ff79c6] text-xs font-black text-zinc-950 hover:bg-[#ff92d0] cursor-pointer"
+              >
+                Xác nhận −1 Nut
+              </button>
+            </div>
+          </div>
+        </div>
       )}
 
       {/* Bottom Floating Thumb-Zone HUD */}

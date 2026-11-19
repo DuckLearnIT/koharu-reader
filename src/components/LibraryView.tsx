@@ -15,6 +15,7 @@ import {
   AlertTriangle,
   Bookmark,
   BookOpen,
+  Calendar,
   ChevronLeft,
   ChevronRight,
   Clock,
@@ -26,6 +27,7 @@ import {
   Heart,
   History,
   Home,
+  Layers,
   LayoutGrid,
   Palette,
   Play,
@@ -81,9 +83,26 @@ import {
 import { AsciiThemeBackdrop } from "@/components/AsciiThemeBackdrop";
 import { MimiComicCard } from "@/components/MimiComicCard";
 import { handleCdnImageError, withThumbWidth } from "@/lib/image-url";
+import {
+  EMPTY_NUT_LOG,
+  EMPTY_PACK,
+  WEEKLY_NUT_LIMIT,
+  computeQuotaSnapshot,
+  loadNutLog,
+  loadPack,
+  subscribePackQuota,
+} from "@/lib/pack-and-quota";
 
 const AlbumPickerModal = dynamic(
   () => import("@/components/AlbumPickerModal").then((m) => m.AlbumPickerModal),
+  { ssr: false }
+);
+const PackBuilderModal = dynamic(
+  () => import("@/components/PackBuilderModal").then((m) => m.PackBuilderModal),
+  { ssr: false }
+);
+const QuotaCalendarSection = dynamic(
+  () => import("@/components/QuotaCalendarSection").then((m) => m.QuotaCalendarSection),
   { ssr: false }
 );
 const CharacterWheelModal = dynamic(
@@ -110,7 +129,14 @@ interface LibraryViewProps {
   initialTag?: string;
 }
 
-type NavSection = "home" | "lib" | "genres" | "saved" | "albums" | "history";
+type NavSection =
+  | "home"
+  | "lib"
+  | "genres"
+  | "saved"
+  | "albums"
+  | "history"
+  | "calendar";
 type FilterMode = "all" | "oneshot" | "series" | "unread" | "reading" | "favorites";
 type SortMode = "updated" | "name" | "chapters" | "lastRead" | "random";
 type GenreTab = "tag" | "parody" | "char";
@@ -195,8 +221,27 @@ export function LibraryView({
   const [showTagManager, setShowTagManager] = useState(false);
   const [tagManagerMode, setTagManagerMode] = useState<"tag" | "rename">("tag");
   const [albumPickerComic, setAlbumPickerComic] = useState<ComicSeries | null>(null);
+  const [showPackModal, setShowPackModal] = useState(false);
+  const [packInitialComic, setPackInitialComic] = useState<ComicSeries | null>(null);
+
+  const openPackForComic = useCallback((comic: ComicSeries) => {
+    setPackInitialComic(comic);
+    setShowPackModal(true);
+  }, []);
 
   const activeDiag = liveDiagnostic ?? diagnostic;
+
+  const packItems = useSyncExternalStore(
+    subscribePackQuota,
+    loadPack,
+    () => EMPTY_PACK
+  );
+  const nutLog = useSyncExternalStore(
+    subscribePackQuota,
+    loadNutLog,
+    () => EMPTY_NUT_LOG
+  );
+  const quotaSnap = useMemo(() => computeQuotaSnapshot(nutLog), [nutLog]);
 
   const progressMap = useSyncExternalStore(
     subscribeStorage,
@@ -597,6 +642,47 @@ export function LibraryView({
               </p>
               <button
                 type="button"
+                onClick={() => {
+                  setPackInitialComic(null);
+                  setShowPackModal(true);
+                }}
+                className="flex w-full items-center justify-between rounded-xl px-3 py-2.5 text-sm font-semibold text-zinc-300 hover:bg-zinc-900 hover:text-white transition cursor-pointer"
+              >
+                <span className="flex items-center gap-3">
+                  <Layers className="h-4 w-4 shrink-0 text-[#ff79c6]" aria-hidden="true" />
+                  <span>Đọc Pack (Tab)</span>
+                </span>
+                {packItems.length > 0 && (
+                  <span className="rounded-full bg-[#ff79c6] px-2 py-0.5 text-[10px] font-bold text-zinc-950">
+                    {packItems.length}
+                  </span>
+                )}
+              </button>
+              <button
+                type="button"
+                onClick={() => setSection("calendar")}
+                className={`flex w-full items-center justify-between rounded-xl px-3 py-2.5 text-sm font-semibold transition cursor-pointer ${
+                  section === "calendar"
+                    ? "bg-[#ff79c6]/15 text-[#ff79c6]"
+                    : "text-zinc-300 hover:bg-zinc-900 hover:text-white"
+                }`}
+              >
+                <span className="flex items-center gap-3">
+                  <Calendar className="h-4 w-4 shrink-0 text-cyan-400" aria-hidden="true" />
+                  <span>Lịch &amp; Hạn mức</span>
+                </span>
+                <span
+                  className={`rounded-full px-2 py-0.5 text-[10px] font-mono font-bold ${
+                    quotaSnap.remaining <= 1
+                      ? "bg-rose-500/20 text-rose-300"
+                      : "bg-zinc-800 text-zinc-300"
+                  }`}
+                >
+                  {quotaSnap.remaining}/{WEEKLY_NUT_LIMIT}
+                </span>
+              </button>
+              <button
+                type="button"
                 onClick={() => setSection("saved")}
                 className={`flex w-full items-center justify-between rounded-xl px-3 py-2.5 text-sm font-semibold transition cursor-pointer ${
                   section === "saved"
@@ -788,9 +874,43 @@ export function LibraryView({
               <div className="ml-auto flex items-center gap-1.5 shrink-0">
                 <button
                   type="button"
+                  onClick={() => {
+                    setPackInitialComic(null);
+                    setShowPackModal(true);
+                  }}
+                  title="Đọc Pack — Chọn truyện + chap & xem thử"
+                  className="relative flex h-9 items-center gap-1.5 rounded-full border border-[#ff79c6]/35 bg-[#ff79c6]/10 px-2.5 sm:px-3 text-xs font-bold text-[#ff79c6] hover:bg-[#ff79c6]/20 transition cursor-pointer"
+                >
+                  <Layers className="h-3.5 w-3.5" aria-hidden="true" />
+                  <span className="hidden md:inline">Pack</span>
+                  {packItems.length > 0 && (
+                    <span className="rounded-full bg-[#ff79c6] px-1.5 py-0.2 text-[10px] font-black text-zinc-950">
+                      {packItems.length}
+                    </span>
+                  )}
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setSection("calendar")}
+                  title="Lịch & Hạn mức tuần (T2 09:00 reset)"
+                  className={`flex h-9 items-center gap-1.5 rounded-full border px-2.5 text-xs font-bold transition cursor-pointer ${
+                    section === "calendar"
+                      ? "border-cyan-400/60 bg-cyan-500/20 text-cyan-200"
+                      : "border-white/10 bg-zinc-900 text-zinc-200 hover:border-cyan-400/40 hover:text-cyan-300"
+                  }`}
+                >
+                  <Calendar className="h-3.5 w-3.5 text-cyan-400" aria-hidden="true" />
+                  <span className="font-mono text-[11px]">
+                    {quotaSnap.remaining}/{WEEKLY_NUT_LIMIT}
+                  </span>
+                </button>
+
+                <button
+                  type="button"
                   onClick={handleRandomRead}
                   title="Đọc ngẫu nhiên"
-                  className="flex h-9 items-center gap-1.5 rounded-full border border-white/10 bg-zinc-900 px-3 text-xs font-semibold text-zinc-200 hover:border-[#ff79c6]/40 hover:text-[#ff79c6] transition cursor-pointer"
+                  className="hidden sm:flex h-9 items-center gap-1.5 rounded-full border border-white/10 bg-zinc-900 px-3 text-xs font-semibold text-zinc-200 hover:border-[#ff79c6]/40 hover:text-[#ff79c6] transition cursor-pointer"
                 >
                   <Shuffle className="h-3.5 w-3.5 text-[#ff79c6]" aria-hidden="true" />
                   <span className="hidden md:inline">Ngẫu nhiên</span>
@@ -1165,6 +1285,7 @@ export function LibraryView({
                               priority={idx < 4}
                               onSelectFacet={jumpToFacet}
                               onOpenAlbumPicker={setAlbumPickerComic}
+                              onOpenPackPicker={openPackForComic}
                             />
                           ))}
                         </div>
@@ -1618,6 +1739,7 @@ export function LibraryView({
                           priority={idx < 5}
                           onSelectFacet={jumpToFacet}
                           onOpenAlbumPicker={setAlbumPickerComic}
+                              onOpenPackPicker={openPackForComic}
                         />
                       ))}
                     </div>
@@ -1768,6 +1890,7 @@ export function LibraryView({
                         isFavorite={true}
                         onSelectFacet={jumpToFacet}
                         onOpenAlbumPicker={setAlbumPickerComic}
+                              onOpenPackPicker={openPackForComic}
                       />
                     ))}
                   </div>
@@ -1962,6 +2085,14 @@ export function LibraryView({
               </section>
             )}
 
+            {/* SECTION: WEEKLY QUOTA CALENDAR & NUT TRACKER */}
+            {section === "calendar" && (
+              <QuotaCalendarSection
+                comics={comics}
+                resolvedMetaById={resolvedMetaById}
+              />
+            )}
+
             {/* SECTION: READING HISTORY */}
             {section === "history" && (
               <section className="space-y-4">
@@ -2125,6 +2256,18 @@ export function LibraryView({
           metaMap={metaMap}
           initialMode={tagManagerMode}
           onClose={() => setShowTagManager(false)}
+        />
+      )}
+
+      {showPackModal && (
+        <PackBuilderModal
+          comics={comics}
+          resolvedMetaById={resolvedMetaById}
+          initialComic={packInitialComic}
+          onClose={() => {
+            setShowPackModal(false);
+            setPackInitialComic(null);
+          }}
         />
       )}
     </div>

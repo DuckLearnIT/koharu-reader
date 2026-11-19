@@ -1,5 +1,6 @@
 import type { Metadata, Viewport } from "next";
 import { Inter, JetBrains_Mono } from "next/font/google";
+import { WeeklyLockGate } from "@/components/WeeklyLockGate";
 import "./globals.css";
 
 const inter = Inter({
@@ -53,7 +54,7 @@ export default function RootLayout({
         />
       </head>
       <body className="min-h-full bg-[#09090b] text-zinc-100 antialiased selection:bg-[#ff79c6]/30 selection:text-white">
-        {children}
+        <WeeklyLockGate>{children}</WeeklyLockGate>
       </body>
     </html>
   );

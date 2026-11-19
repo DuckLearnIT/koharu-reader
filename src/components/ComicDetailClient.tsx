@@ -12,9 +12,11 @@ import {
   CheckCircle2,
   Circle,
   FolderPlus,
+  Layers,
   LayoutGrid,
   List,
   Play,
+  Plus,
   Search,
   Settings,
   Sparkles,
@@ -55,9 +57,19 @@ import {
 import { AsciiThemeBackdrop } from "@/components/AsciiThemeBackdrop";
 import { MimiComicCard } from "@/components/MimiComicCard";
 import { handleCdnImageError, withThumbWidth } from "@/lib/image-url";
+import {
+  EMPTY_PACK,
+  addToPack,
+  loadPack,
+  subscribePackQuota,
+} from "@/lib/pack-and-quota";
 
 const AlbumPickerModal = dynamic(
   () => import("@/components/AlbumPickerModal").then((m) => m.AlbumPickerModal),
+  { ssr: false }
+);
+const PackBuilderModal = dynamic(
+  () => import("@/components/PackBuilderModal").then((m) => m.PackBuilderModal),
   { ssr: false }
 );
 const SettingsSheet = dynamic(
@@ -80,7 +92,18 @@ export function ComicDetailClient({ comic, allComics = [] }: ComicDetailClientPr
   const [gridView, setGridView] = useState(comic.chapters.length > 12);
   const [showTagModal, setShowTagModal] = useState(false);
   const [showAlbumModal, setShowAlbumModal] = useState(false);
+  const [showPackModal, setShowPackModal] = useState(false);
   const [showSettingsModal, setShowSettingsModal] = useState(false);
+
+  const packItems = useSyncExternalStore(
+    subscribePackQuota,
+    loadPack,
+    () => EMPTY_PACK
+  );
+  const packChapterKeys = useMemo(
+    () => new Set(packItems.map((p) => `${p.comicId}::${p.chapterId}`)),
+    [packItems]
+  );
 
   const allProgress = useSyncExternalStore(
     subscribeStorage,
@@ -415,6 +438,17 @@ export function ComicDetailClient({ comic, allComics = [] }: ComicDetailClientPr
 
                   <button
                     type="button"
+                    onClick={() => setShowPackModal(true)}
+                    className="flex h-11 items-center gap-1.5 rounded-full border border-[#ff79c6]/40 bg-[#ff79c6]/15 px-4 text-xs font-bold text-[#ff79c6] hover:bg-[#ff79c6]/25 transition cursor-pointer"
+                  >
+                    <Layers className="h-4 w-4" aria-hidden="true" />
+                    <span>
+                      Pack / Xem thử{packItems.length > 0 ? ` (${packItems.length})` : ""}
+                    </span>
+                  </button>
+
+                  <button
+                    type="button"
                     onClick={() => setShowAlbumModal(true)}
                     className="flex h-11 items-center gap-1.5 rounded-full border border-white/15 bg-zinc-900/90 px-4 text-xs font-bold text-white hover:border-[#ff79c6]/50 transition cursor-pointer"
                   >
@@ -632,6 +666,35 @@ export function ComicDetailClient({ comic, allComics = [] }: ComicDetailClientPr
 
                     <button
                       type="button"
+                      onClick={() =>
+                        addToPack({
+                          comicId: comic.id,
+                          comicTitle: displayTitle,
+                          coverUrl: comic.coverUrl,
+                          chapterId: ch.id,
+                          chapterName: ch.name,
+                        })
+                      }
+                      disabled={packChapterKeys.has(`${comic.id}::${ch.id}`)}
+                      title={
+                        packChapterKeys.has(`${comic.id}::${ch.id}`)
+                          ? "Đã có trong Pack"
+                          : "Thêm chương này vào Pack đọc"
+                      }
+                      className={`flex h-8 shrink-0 items-center gap-1 rounded-lg border px-2 text-[11px] font-bold transition ${
+                        packChapterKeys.has(`${comic.id}::${ch.id}`)
+                          ? "border-emerald-500/30 bg-emerald-500/15 text-emerald-300 cursor-default"
+                          : "border-white/10 bg-zinc-900 text-zinc-300 hover:border-[#ff79c6]/50 hover:text-[#ff79c6] cursor-pointer"
+                      }`}
+                    >
+                      <Plus className="h-3 w-3" aria-hidden="true" />
+                      <span>
+                        {packChapterKeys.has(`${comic.id}::${ch.id}`) ? "Pack" : "Pack"}
+                      </span>
+                    </button>
+
+                    <button
+                      type="button"
                       onClick={() => setChapterReadState(comic.id, ch.id, !isRead)}
                       aria-label={isRead ? "Đánh dấu chưa đọc" : "Đánh dấu đã đọc"}
                       className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl text-zinc-500 hover:bg-white/10 cursor-pointer"
@@ -685,6 +748,20 @@ export function ComicDetailClient({ comic, allComics = [] }: ComicDetailClientPr
 
       {showAlbumModal && (
         <AlbumPickerModal comic={comic} onClose={() => setShowAlbumModal(false)} />
+      )}
+
+      {showPackModal && (
+        <PackBuilderModal
+          comics={allComics.length > 0 ? allComics : [comic]}
+          resolvedMetaById={Object.fromEntries(
+            (allComics.length > 0 ? allComics : [comic]).map((c) => [
+              c.id,
+              resolveComicMeta(c, metaMap),
+            ])
+          )}
+          initialComic={comic}
+          onClose={() => setShowPackModal(false)}
+        />
       )}
 
       {showSettingsModal && (

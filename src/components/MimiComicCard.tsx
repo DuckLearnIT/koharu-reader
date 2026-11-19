@@ -3,7 +3,7 @@
 import { memo } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { BookOpen, FolderPlus, Heart, Play } from "lucide-react";
+import { BookOpen, FolderPlus, Heart, Layers, Play } from "lucide-react";
 import type { ComicSeries, ComicTagMeta, ReadingProgress } from "@/types/comic";
 import { resolveComicTitle, splitParodies, toggleFavorite } from "@/lib/reading-storage";
 import { handleCdnImageError, withThumbWidth } from "@/lib/image-url";
@@ -16,6 +16,7 @@ interface MimiComicCardProps {
   priority?: boolean;
   onSelectFacet?: (kind: "parody" | "char" | "tag", value: string) => void;
   onOpenAlbumPicker?: (comic: ComicSeries) => void;
+  onOpenPackPicker?: (comic: ComicSeries) => void;
 }
 
 export const MimiComicCard = memo(function MimiComicCard({
@@ -26,6 +27,7 @@ export const MimiComicCard = memo(function MimiComicCard({
   priority = false,
   onSelectFacet,
   onOpenAlbumPicker,
+  onOpenPackPicker,
 }: MimiComicCardProps) {
   const router = useRouter();
   const pct = progress
@@ -101,6 +103,21 @@ export const MimiComicCard = memo(function MimiComicCard({
               className="flex h-8 w-8 items-center justify-center rounded-full bg-black/65 text-zinc-200 backdrop-blur-md opacity-90 sm:opacity-0 sm:group-hover:opacity-100 hover:bg-black/90 hover:text-[#ff79c6] transition cursor-pointer"
             >
               <FolderPlus className="h-3.5 w-3.5" aria-hidden="true" />
+            </button>
+          )}
+          {onOpenPackPicker && (
+            <button
+              type="button"
+              onClick={(e) => {
+                e.preventDefault();
+                e.stopPropagation();
+                onOpenPackPicker(comic);
+              }}
+              aria-label={`Xem thử & thêm ${comic.title} vào Pack`}
+              title="Xem thử & thêm vào Pack đọc"
+              className="flex h-8 w-8 items-center justify-center rounded-full bg-black/65 text-zinc-200 backdrop-blur-md opacity-90 sm:opacity-0 sm:group-hover:opacity-100 hover:bg-black/90 hover:text-[#ff79c6] transition cursor-pointer"
+            >
+              <Layers className="h-3.5 w-3.5" aria-hidden="true" />
             </button>
           )}
         </div>
