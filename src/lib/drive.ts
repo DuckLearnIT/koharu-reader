@@ -391,12 +391,15 @@ async function fetchDriveMetaSidecar(
     const raw =
       typeof res.data === "string" ? res.data : JSON.stringify(res.data ?? {});
     const parsed = JSON.parse(raw) as {
+      displayTitle?: unknown;
+      title_vi?: unknown;
       parody?: unknown;
       source_game?: unknown;
       characters?: unknown;
       tags?: unknown;
       summary?: unknown;
     };
+    const displayTitle = String(parsed.displayTitle ?? parsed.title_vi ?? "").trim();
     const parody = String(parsed.parody ?? parsed.source_game ?? "").trim();
     const characters = Array.isArray(parsed.characters)
       ? parsed.characters.map((c) => String(c).trim()).filter(Boolean)
@@ -405,7 +408,7 @@ async function fetchDriveMetaSidecar(
       ? parsed.tags.map((t) => String(t).trim()).filter(Boolean)
       : [];
     const summary = String(parsed.summary ?? "").trim();
-    return { parody, characters, tags, summary };
+    return { displayTitle: displayTitle || undefined, parody, characters, tags, summary };
   } catch {
     return null;
   }
@@ -577,6 +580,7 @@ export async function fetchLibraryFromDrive(): Promise<{
           return {
             id: folder.id,
             title: folder.name,
+            displayTitle: sidecarMeta?.displayTitle || undefined,
             coverUrl,
             chapterCount: chapters.length,
             isOneshot: false,
@@ -604,6 +608,7 @@ export async function fetchLibraryFromDrive(): Promise<{
         return {
           id: folder.id,
           title: folder.name,
+          displayTitle: sidecarMeta?.displayTitle || undefined,
           coverUrl,
           chapterCount: 1,
           isOneshot: true,

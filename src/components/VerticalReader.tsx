@@ -35,12 +35,15 @@ import {
 import type { ComicChapter, ComicPage, ComicSeries } from "@/types/comic";
 import {
   DEFAULT_PREFS,
+  EMPTY_COMIC_META,
   EMPTY_FAVORITES,
   EMPTY_READ_CHAPS,
+  loadAllComicMeta,
   loadAllProgress,
   loadFavorites,
   loadReadChapters,
   loadReaderPrefs,
+  resolveComicTitle,
   saveReaderPrefs,
   saveReadingProgress,
   subscribeStorage,
@@ -201,6 +204,12 @@ export function VerticalReader({
     loadReadChapters,
     () => EMPTY_READ_CHAPS
   );
+  const metaMap = useSyncExternalStore(
+    subscribeStorage,
+    loadAllComicMeta,
+    () => EMPTY_COMIC_META
+  );
+  const displayTitle = resolveComicTitle(comic, metaMap);
 
   const isFavorite = Boolean(favorites[comic.id]);
   const readChapterIds = useMemo(
@@ -861,7 +870,7 @@ export function VerticalReader({
             className="group flex min-w-0 flex-1 flex-col items-center justify-center rounded-xl px-2 py-1 hover:bg-zinc-800/60 active:scale-[0.99] transition cursor-pointer"
           >
             <span className="max-w-full truncate text-[11px] font-medium text-zinc-400">
-              {comic.title}
+              {displayTitle}
             </span>
             <span className="flex max-w-full items-center gap-1 text-sm font-bold text-white">
               <span className="truncate">{chapter.name}</span>
@@ -1191,7 +1200,7 @@ export function VerticalReader({
               <p className="text-xs font-semibold uppercase tracking-wider text-zinc-500">
                 Hoàn thành {chapter.name}
               </p>
-              <h2 className="mt-1 text-base font-bold text-white">{comic.title}</h2>
+              <h2 className="mt-1 text-base font-bold text-white">{displayTitle}</h2>
             </div>
 
             {nextChapter ? (

@@ -5,7 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { BookOpen, FolderPlus, Heart, Play } from "lucide-react";
 import type { ComicSeries, ComicTagMeta, ReadingProgress } from "@/types/comic";
-import { splitParodies, toggleFavorite } from "@/lib/reading-storage";
+import { resolveComicTitle, splitParodies, toggleFavorite } from "@/lib/reading-storage";
 import { withThumbWidth } from "@/lib/image-url";
 
 interface MimiComicCardProps {
@@ -38,6 +38,7 @@ export const MimiComicCard = memo(function MimiComicCard({
       )
     : 0;
 
+  const displayTitle = resolveComicTitle(comic, meta);
   const parodies = splitParodies(meta?.parody);
   const chars = meta?.characters ?? [];
   const tags = meta?.tags ?? [];
@@ -190,7 +191,7 @@ export const MimiComicCard = memo(function MimiComicCard({
           )}
 
           <h3 className="line-clamp-2 text-[13px] font-bold leading-snug text-zinc-100 group-hover:text-[#ff79c6] transition-colors">
-            {comic.title}
+            {displayTitle}
           </h3>
         </div>
 

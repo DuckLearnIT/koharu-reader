@@ -68,6 +68,7 @@ import {
   loadUiTheme,
   removeReadingProgress,
   resolveComicMeta,
+  resolveComicTitle,
   saveReaderPrefs,
   saveUiTheme,
   splitParodies,
@@ -192,6 +193,7 @@ export function LibraryView({
   const [showSettingsModal, setShowSettingsModal] = useState(false);
   const [showWheel, setShowWheel] = useState(false);
   const [showTagManager, setShowTagManager] = useState(false);
+  const [tagManagerMode, setTagManagerMode] = useState<"tag" | "rename">("tag");
   const [albumPickerComic, setAlbumPickerComic] = useState<ComicSeries | null>(null);
 
   const activeDiag = liveDiagnostic ?? diagnostic;
@@ -267,6 +269,10 @@ export function LibraryView({
         (!m?.tags || m.tags.length === 0)
       );
     }).length;
+  }, [comics, resolvedMetaById]);
+
+  const unrenamedCount = useMemo(() => {
+    return comics.filter((c) => !resolvedMetaById[c.id]?.displayTitle).length;
   }, [comics, resolvedMetaById]);
 
   const facetCatalog = useMemo(() => {
@@ -372,6 +378,7 @@ export function LibraryView({
 
       if (q) {
         const hay = [
+          resolveComicTitle(c, m),
           c.title,
           m?.parody ?? "",
           ...(m?.characters ?? []),
@@ -404,7 +411,12 @@ export function LibraryView({
         return ha - hb;
       });
     }
-    return [...list].sort((a, b) => a.title.localeCompare(b.title, "vi"));
+    return [...list].sort((a, b) =>
+      resolveComicTitle(a, resolvedMetaById).localeCompare(
+        resolveComicTitle(b, resolvedMetaById),
+        "vi"
+      )
+    );
   }, [
     comics,
     deferredQuery,
@@ -651,15 +663,36 @@ export function LibraryView({
               </p>
               <button
                 type="button"
-                onClick={() => setShowTagManager(true)}
+                onClick={() => {
+                  setTagManagerMode("rename");
+                  setShowTagManager(true);
+                }}
                 className="flex w-full items-center justify-between rounded-xl px-3 py-2.5 text-sm font-semibold text-zinc-300 hover:bg-zinc-900 hover:text-white transition cursor-pointer"
               >
                 <span className="flex items-center gap-3">
-                  <Wand2 className="h-4 w-4 shrink-0 text-[#ff79c6]" aria-hidden="true" />
+                  <Sparkles className="h-4 w-4 shrink-0 text-[#ff79c6]" aria-hidden="true" />
+                  <span>AI Đổi Tên Truyện</span>
+                </span>
+                {unrenamedCount > 0 && (
+                  <span className="rounded-full bg-[#ff79c6] px-2 py-0.5 text-[10px] font-bold text-zinc-950">
+                    {unrenamedCount}
+                  </span>
+                )}
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setTagManagerMode("tag");
+                  setShowTagManager(true);
+                }}
+                className="flex w-full items-center justify-between rounded-xl px-3 py-2.5 text-sm font-semibold text-zinc-300 hover:bg-zinc-900 hover:text-white transition cursor-pointer"
+              >
+                <span className="flex items-center gap-3">
+                  <Wand2 className="h-4 w-4 shrink-0 text-violet-400" aria-hidden="true" />
                   <span>AI Quét Tag</span>
                 </span>
                 {untaggedCount > 0 && (
-                  <span className="rounded-full bg-[#ff79c6] px-2 py-0.5 text-[10px] font-bold text-zinc-950">
+                  <span className="rounded-full bg-violet-500/85 px-2 py-0.5 text-[10px] font-bold text-white">
                     {untaggedCount}
                   </span>
                 )}
@@ -765,14 +798,17 @@ export function LibraryView({
 
                 <button
                   type="button"
-                  onClick={() => setShowTagManager(true)}
-                  title="AI Quét Tag"
+                  onClick={() => {
+                    setTagManagerMode("rename");
+                    setShowTagManager(true);
+                  }}
+                  title="AI Đổi Tên & Quét Tag"
                   className="relative flex lg:hidden h-9 w-9 items-center justify-center rounded-full border border-white/10 bg-zinc-900 text-zinc-200 cursor-pointer"
                 >
-                  <Wand2 className="h-4 w-4 text-[#ff79c6]" aria-hidden="true" />
-                  {untaggedCount > 0 && (
+                  <Sparkles className="h-4 w-4 text-[#ff79c6]" aria-hidden="true" />
+                  {(unrenamedCount > 0 || untaggedCount > 0) && (
                     <span className="absolute -right-0.5 -top-0.5 h-3.5 min-w-3.5 rounded-full bg-[#ff79c6] px-1 text-[9px] font-bold text-zinc-950">
-                      {untaggedCount}
+                      {unrenamedCount > 0 ? unrenamedCount : untaggedCount}
                     </span>
                   )}
                 </button>
@@ -904,7 +940,7 @@ export function LibraryView({
                           </div>
 
                           <h1 className="line-clamp-2 text-xl sm:text-2xl font-black tracking-tight text-white">
-                            {activeHero.title}
+                            {resolveComicTitle(activeHero, heroMeta)}
                           </h1>
 
                           {heroMeta?.summary && (
@@ -1053,7 +1089,9 @@ export function LibraryView({
                               </div>
                               <div className="min-w-0 flex-1">
                                 <p className="truncate text-xs font-bold text-white">
-                                  {item.comicTitle}
+                                  {comicById[item.comicId]
+                                    ? resolveComicTitle(comicById[item.comicId], resolvedMetaById)
+                                    : item.comicTitle}
                                 </p>
                                 <p className="truncate text-[11px] font-medium text-[#ff79c6]">
                                   {item.chapterName}
@@ -1169,7 +1207,7 @@ export function LibraryView({
                                 href={`/comic/${encodeURIComponent(todayPick.id)}`}
                                 className="line-clamp-2 text-base font-bold text-white hover:text-[#ff79c6] transition"
                               >
-                                {todayPick.title}
+                                {resolveComicTitle(todayPick, tm)}
                               </Link>
                               <p className="text-xs text-zinc-400">
                                 {tm?.summary ||
@@ -1271,7 +1309,7 @@ export function LibraryView({
                               </div>
                               <div className="min-w-0 flex-1">
                                 <p className="line-clamp-1 text-xs font-bold text-zinc-100 group-hover:text-[#ff79c6]">
-                                  {comic.title}
+                                  {resolveComicTitle(comic, cm)}
                                 </p>
                                 <p className="truncate text-[11px] text-zinc-400">
                                   {cm?.parody || (comic.isOneshot ? "Oneshot" : `${comic.chapterCount} chap`)}
@@ -1958,7 +1996,9 @@ export function LibraryView({
                             </div>
                             <div className="min-w-0 flex-1 space-y-1">
                               <p className="truncate text-sm font-bold text-white">
-                                {item.comicTitle}
+                                {comicById[item.comicId]
+                                  ? resolveComicTitle(comicById[item.comicId], resolvedMetaById)
+                                  : item.comicTitle}
                               </p>
                               <p className="truncate text-xs text-[#ff79c6]">
                                 {item.chapterName}
@@ -2069,6 +2109,7 @@ export function LibraryView({
         <TagManagerModal
           comics={comics}
           metaMap={metaMap}
+          initialMode={tagManagerMode}
           onClose={() => setShowTagManager(false)}
         />
       )}

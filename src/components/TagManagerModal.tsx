@@ -7,7 +7,9 @@ import {
   KeyRound,
   Loader2,
   RefreshCw,
+  RotateCcw,
   Save,
+  Sparkles,
   Square,
   Upload,
   Wand2,
@@ -21,10 +23,12 @@ import {
   loadAiProvider,
   loadDeepSeekKey,
   resolveComicMeta,
+  resolveComicTitle,
   saveAiKey,
   saveAiModel,
   saveAiProvider,
   saveBulkComicMeta,
+  saveBulkDisplayTitles,
   saveComicMeta,
   saveDeepSeekKey,
 } from "@/lib/reading-storage";
@@ -43,6 +47,7 @@ interface TagManagerModalProps {
   comics: ComicSeries[];
   metaMap: Record<string, ComicTagMeta>;
   initialComic?: ComicSeries | null;
+  initialMode?: "tag" | "rename";
   onClose: () => void;
 }
 
@@ -50,6 +55,7 @@ export function TagManagerModal({
   comics,
   metaMap,
   initialComic = null,
+  initialMode = "tag",
   onClose,
 }: TagManagerModalProps) {
   const [hasServerKey, setHasServerKey] = useState<boolean | null>(null);
@@ -61,8 +67,9 @@ export function TagManagerModal({
   const [isLoadingModels, setIsLoadingModels] = useState(false);
   const [showKeyInput, setShowKeyInput] = useState(false);
 
-  // Batch scan state
+  // Batch scan / rename state
   const [isScanning, setIsScanning] = useState(false);
+  const [busyMode, setBusyMode] = useState<"tag" | "rename">("tag");
   const [scanIndex, setScanIndex] = useState(0);
   const [scanTotal, setScanTotal] = useState(0);
   const [scanTitle, setScanTitle] = useState("");
@@ -76,15 +83,24 @@ export function TagManagerModal({
   const activeMeta = activeComic
     ? resolveComicMeta(activeComic, metaMap)
     : null;
+  const [editDisplayTitle, setEditDisplayTitle] = useState(
+    activeMeta?.displayTitle ?? ""
+  );
   const [editParody, setEditParody] = useState(activeMeta?.parody ?? "");
   const [editChars, setEditChars] = useState(
     activeMeta?.characters.join(", ") ?? ""
   );
   const [editTags, setEditTags] = useState(activeMeta?.tags.join(", ") ?? "");
 
-  // Multi-comic selection state for batch AI scan
+  // Multi-comic selection state for batch AI scan / rename
   const [comicFilter, setComicFilter] = useState("");
   const [selectedComicIds, setSelectedComicIds] = useState<string[]>(() => {
+    if (initialMode === "rename") {
+      const unrenamed = comics
+        .filter((c) => !resolveComicMeta(c, metaMap).displayTitle)
+        .map((c) => c.id);
+      return unrenamed.length > 0 ? unrenamed : comics.map((c) => c.id);
+    }
     const untagged = comics
       .filter((c) => {
         const m = resolveComicMeta(c, metaMap);
@@ -100,6 +116,7 @@ export function TagManagerModal({
     setStatusMsg(null);
     if (comic) {
       const m = resolveComicMeta(comic, metaMap);
+      setEditDisplayTitle(m.displayTitle ?? "");
       setEditParody(m.parody ?? "");
       setEditChars(m.characters.join(", "));
       setEditTags(m.tags.join(", "));
@@ -133,10 +150,16 @@ export function TagManagerModal({
     const m = resolveComicMeta(c, metaMap);
     return Boolean(m.parody || m.characters.length > 0 || m.tags.length > 0);
   }).length;
+  const renamedCount = comics.filter((c) =>
+    Boolean(resolveComicMeta(c, metaMap).displayTitle)
+  ).length;
   const untaggedComics = comics.filter((c) => {
     const m = resolveComicMeta(c, metaMap);
     return !m.parody && m.characters.length === 0 && m.tags.length === 0;
   });
+  const unrenamedComics = comics.filter(
+    (c) => !resolveComicMeta(c, metaMap).displayTitle
+  );
 
   async function handleRefreshModels() {
     if (isLoadingModels) return;
@@ -206,19 +229,89 @@ export function TagManagerModal({
     return data.meta;
   }
 
+  async function renameBatchChunk(
+    chunk: ComicSeries[]
+  ): Promise<Record<string, string>> {
+    const keyToUse = browserKey.trim() || undefined;
+    const dsKeyToUse = deepseekKey.trim() || undefined;
+    const payloadItems = chunk.map((c) => {
+      const m = resolveComicMeta(c, metaMap);
+      return {
+        id: c.id,
+        title: c.title,
+        parody: m.parody,
+        characters: m.characters,
+        tags: m.tags,
+        summary: m.summary,
+        chapterNames: c.chapters.map((ch) => ch.name),
+      };
+    });
+    const res = await fetch("/api/ai-tags", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        action: "rename-batch",
+        items: payloadItems,
+        apiKey: keyToUse,
+        deepseekKey: dsKeyToUse,
+        provider,
+        model: selectedModel.trim() || undefined,
+      }),
+    });
+    const data = (await res.json()) as {
+      ok?: boolean;
+      titles?: Record<string, string>;
+      error?: string;
+      needsKey?: boolean;
+    };
+    if (!res.ok || !data.titles) {
+      if (data.needsKey) setShowKeyInput(true);
+      throw new Error(data.error || "Lỗi gọi AI đổi tên");
+    }
+    return data.titles;
+  }
+
+  async function handleRenameSingle() {
+    if (!activeComic || isScanning) return;
+    setErrorMsg(null);
+    setStatusMsg(null);
+    setBusyMode("rename");
+    setIsScanning(true);
+    try {
+      const titles = await renameBatchChunk([activeComic]);
+      const newTitle = titles[activeComic.id];
+      if (!newTitle) {
+        throw new Error("AI chưa trả về tên mới cho bộ truyện này");
+      }
+      saveBulkDisplayTitles([activeComic], { [activeComic.id]: newTitle }, "ai");
+      setEditDisplayTitle(newTitle);
+      setStatusMsg(`Đã Việt hóa tên thành: "${newTitle}"`);
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : String(err));
+    } finally {
+      setIsScanning(false);
+    }
+  }
+
   async function handleScanSingle() {
     if (!activeComic || isScanning) return;
     setErrorMsg(null);
     setStatusMsg(null);
+    setBusyMode("tag");
     setIsScanning(true);
     try {
       const meta = await scanOneComic(activeComic);
-      saveComicMeta(activeComic.id, meta);
-      setEditParody(meta.parody ?? "");
-      setEditChars(meta.characters.join(", "));
-      setEditTags(meta.tags.join(", "));
+      const mergedMeta: ComicTagMeta = {
+        ...meta,
+        displayTitle: meta.displayTitle || editDisplayTitle.trim() || activeMeta?.displayTitle,
+      };
+      saveComicMeta(activeComic.id, mergedMeta);
+      if (mergedMeta.displayTitle) setEditDisplayTitle(mergedMeta.displayTitle);
+      setEditParody(mergedMeta.parody ?? "");
+      setEditChars(mergedMeta.characters.join(", "));
+      setEditTags(mergedMeta.tags.join(", "));
       setStatusMsg(
-        `Đã quét xong: ${meta.parody || "Chưa rõ parody"} · ${meta.characters.length} nhân vật`
+        `Đã quét xong: ${mergedMeta.displayTitle || mergedMeta.parody || "OK"} · ${mergedMeta.characters.length} nhân vật`
       );
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : String(err));
@@ -239,6 +332,7 @@ export function TagManagerModal({
         )
       );
     const meta: ComicTagMeta = {
+      displayTitle: editDisplayTitle.trim(),
       parody: editParody.trim() || undefined,
       characters: parseList(editChars),
       tags: parseList(editTags).map((t) => t.toLowerCase()),
@@ -247,7 +341,7 @@ export function TagManagerModal({
       source: "manual",
     };
     saveComicMeta(activeComic.id, meta);
-    setStatusMsg("Đã lưu tag cho truyện!");
+    setStatusMsg("Đã lưu tên hiển thị & tag cho truyện!");
   }
 
   const filteredComics = comics.filter((c) => {
@@ -256,10 +350,57 @@ export function TagManagerModal({
     const m = resolveComicMeta(c, metaMap);
     return (
       c.title.toLowerCase().includes(q) ||
+      (m.displayTitle ?? "").toLowerCase().includes(q) ||
       (m.parody ?? "").toLowerCase().includes(q) ||
       m.characters.some((ch) => ch.toLowerCase().includes(q))
     );
   });
+
+  async function handleBatchRename() {
+    if (isScanning) return;
+    const selectedSet = new Set(selectedComicIds);
+    const targets = comics.filter((c) => selectedSet.has(c.id));
+    if (targets.length === 0) {
+      setErrorMsg("Hãy tích chọn ít nhất 1 bộ truyện để AI đổi tên.");
+      return;
+    }
+
+    stopRef.current = false;
+    setErrorMsg(null);
+    setStatusMsg(null);
+    setBusyMode("rename");
+    setIsScanning(true);
+    setScanTotal(targets.length);
+    setScanIndex(0);
+
+    const BATCH_SIZE = 10;
+    let okCount = 0;
+    for (let i = 0; i < targets.length; i += BATCH_SIZE) {
+      if (stopRef.current) break;
+      const chunk = targets.slice(i, i + BATCH_SIZE);
+      setScanIndex(Math.min(targets.length, i + chunk.length));
+      setScanTitle(
+        chunk.length === 1
+          ? chunk[0].title
+          : `${chunk.length} bộ (${chunk[0].title.slice(0, 28)}...)`
+      );
+      try {
+        const titles = await renameBatchChunk(chunk);
+        saveBulkDisplayTitles(chunk, titles, "ai");
+        okCount += Object.keys(titles).length;
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : String(err);
+        setErrorMsg(`Dừng ở nhóm ${Math.floor(i / BATCH_SIZE) + 1}: ${msg}`);
+        break;
+      }
+    }
+
+    setIsScanning(false);
+    setScanTitle("");
+    if (okCount > 0) {
+      setStatusMsg(`AI đã Việt hóa tên thành công cho ${okCount}/${targets.length} truyện!`);
+    }
+  }
 
   async function handleBatchScan() {
     if (isScanning) return;
@@ -273,6 +414,7 @@ export function TagManagerModal({
     stopRef.current = false;
     setErrorMsg(null);
     setStatusMsg(null);
+    setBusyMode("tag");
     setIsScanning(true);
     setScanTotal(targets.length);
     setScanIndex(0);
@@ -285,7 +427,11 @@ export function TagManagerModal({
       setScanTitle(comic.title);
       try {
         const meta = await scanOneComic(comic);
-        saveComicMeta(comic.id, meta);
+        const cur = resolveComicMeta(comic, metaMap);
+        saveComicMeta(comic.id, {
+          ...meta,
+          displayTitle: meta.displayTitle || cur.displayTitle,
+        });
         okCount += 1;
       } catch (err) {
         const msg = err instanceof Error ? err.message : String(err);
@@ -297,7 +443,7 @@ export function TagManagerModal({
     setIsScanning(false);
     setScanTitle("");
     if (okCount > 0) {
-      setStatusMsg(`AI đã gắn tag thành công cho ${okCount}/${targets.length} truyện!`);
+      setStatusMsg(`AI đã gắn tag & Việt hóa tên cho ${okCount}/${targets.length} truyện!`);
     }
   }
 
@@ -305,7 +451,7 @@ export function TagManagerModal({
     const merged: Record<string, ComicTagMeta> = {};
     for (const c of comics) {
       const m = resolveComicMeta(c, metaMap);
-      if (m.parody || m.characters.length > 0 || m.tags.length > 0) {
+      if (m.displayTitle || m.parody || m.characters.length > 0 || m.tags.length > 0) {
         merged[c.id] = m;
       }
     }
@@ -357,12 +503,14 @@ export function TagManagerModal({
             </div>
             <div className="min-w-0">
               <h2 className="truncate text-sm font-bold text-white">
-                {activeComic ? "Tag Nhân vật & Parody" : "AI Auto-Tag Thư Viện"}
+                {activeComic
+                  ? "Đổi Tên Việt Hóa & Tag Truyện"
+                  : "AI Đổi Tên Việt Hóa & Auto-Tag"}
               </h2>
               <p className="text-[11px] text-zinc-400 truncate">
                 {activeComic
-                  ? activeComic.title
-                  : `Đã gắn tag ${taggedCount}/${comics.length} bộ · Đang chọn ${selectedComicIds.length} bộ`}
+                  ? resolveComicTitle(activeComic, metaMap)
+                  : `Đã đổi tên ${renamedCount}/${comics.length} · Đã tag ${taggedCount}/${comics.length} · Chọn ${selectedComicIds.length}`}
               </p>
             </div>
           </div>
@@ -510,28 +658,75 @@ export function TagManagerModal({
           </div>
 
           {activeComic ? (
-            /* Single comic AI scan + manual quick edit */
+            /* Single comic AI rename + scan + manual quick edit */
             <div className="space-y-3.5">
-              <button
-                type="button"
-                onClick={handleScanSingle}
-                disabled={isScanning}
-                className="flex h-11 w-full items-center justify-center gap-2 rounded-xl bg-violet-600 px-4 text-xs font-bold text-white hover:bg-violet-500 active:scale-[0.99] transition cursor-pointer disabled:opacity-60"
-              >
-                {isScanning ? (
-                  <>
-                    <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
-                    <span>AI đang quét 5 ảnh giữa truyện & chương con...</span>
-                  </>
-                ) : (
-                  <>
-                    <Wand2 className="h-4 w-4" aria-hidden="true" />
-                    <span>Quét AI Thông Minh (5 Ảnh Giữa Truyện + Truyện Con)</span>
-                  </>
-                )}
-              </button>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  onClick={handleRenameSingle}
+                  disabled={isScanning}
+                  className="flex h-11 w-full items-center justify-center gap-2 rounded-xl bg-[#ff79c6] px-4 text-xs font-black text-zinc-950 hover:bg-[#ff92d0] active:scale-[0.99] transition cursor-pointer disabled:opacity-60"
+                >
+                  {isScanning && busyMode === "rename" ? (
+                    <>
+                      <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+                      <span>Đang Việt hóa tên...</span>
+                    </>
+                  ) : (
+                    <>
+                      <Sparkles className="h-4 w-4" aria-hidden="true" />
+                      <span>AI Dịch Tên Việt Hóa</span>
+                    </>
+                  )}
+                </button>
+                <button
+                  type="button"
+                  onClick={handleScanSingle}
+                  disabled={isScanning}
+                  className="flex h-11 w-full items-center justify-center gap-2 rounded-xl bg-violet-600 px-4 text-xs font-bold text-white hover:bg-violet-500 active:scale-[0.99] transition cursor-pointer disabled:opacity-60"
+                >
+                  {isScanning && busyMode === "tag" ? (
+                    <>
+                      <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+                      <span>Đang quét 5 ảnh...</span>
+                    </>
+                  ) : (
+                    <>
+                      <Wand2 className="h-4 w-4" aria-hidden="true" />
+                      <span>Quét AI Tag + Tên (5 ảnh)</span>
+                    </>
+                  )}
+                </button>
+              </div>
 
               <div className="space-y-2.5 pt-1">
+                <div>
+                  <div className="mb-1 flex items-center justify-between gap-2">
+                    <label className="text-xs font-medium text-[#ff79c6]">
+                      Tên hiển thị (Việt hóa)
+                    </label>
+                    {editDisplayTitle.trim() && (
+                      <button
+                        type="button"
+                        onClick={() => setEditDisplayTitle("")}
+                        className="inline-flex items-center gap-1 text-[11px] font-medium text-zinc-400 hover:text-white cursor-pointer"
+                      >
+                        <RotateCcw className="h-3 w-3" aria-hidden="true" />
+                        <span>Dùng lại tên gốc</span>
+                      </button>
+                    )}
+                  </div>
+                  <input
+                    type="text"
+                    value={editDisplayTitle}
+                    onChange={(e) => setEditDisplayTitle(e.target.value)}
+                    placeholder="Bỏ trống để dùng tên thư mục gốc..."
+                    className="h-10 w-full rounded-xl border border-white/10 bg-zinc-900 px-3 text-sm text-zinc-100 placeholder:text-zinc-500 focus:border-[#ff79c6] focus:outline-none"
+                  />
+                  <p className="mt-1 truncate text-[11px] text-zinc-500">
+                    Tên gốc: {activeComic.title}
+                  </p>
+                </div>
                 <div>
                   <label className="mb-1 block text-xs font-medium text-violet-300">
                     Parody / Tác phẩm gốc
@@ -575,19 +770,28 @@ export function TagManagerModal({
                   className="flex h-11 w-full items-center justify-center gap-2 rounded-xl border border-white/15 bg-zinc-900 px-4 text-xs font-bold text-white hover:border-white/30 cursor-pointer"
                 >
                   <Save className="h-4 w-4 text-emerald-400" aria-hidden="true" />
-                  <span>Lưu Tag Thủ Công</span>
+                  <span>Lưu Tên &amp; Tag Thủ Công</span>
                 </button>
               </div>
             </div>
           ) : (
-            /* Interactive Comic Selection + Batch Library Scan */
+            /* Interactive Comic Selection + Batch Library Rename / Scan */
             <div className="space-y-3.5">
               <div className="rounded-2xl border border-white/10 bg-black/30 p-3 space-y-2.5">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <span className="text-xs font-semibold text-zinc-200">
-                    Chọn truyện để quét AI ({selectedComicIds.length}/{comics.length})
+                    Chọn truyện ({selectedComicIds.length}/{comics.length})
                   </span>
                   <div className="flex flex-wrap items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setSelectedComicIds(unrenamedComics.map((c) => c.id))
+                      }
+                      className="rounded-lg border border-[#ff79c6]/30 bg-[#ff79c6]/10 px-2 py-1 text-[11px] font-medium text-[#ff79c6] hover:bg-[#ff79c6]/20 cursor-pointer"
+                    >
+                      Chưa đổi tên ({unrenamedComics.length})
+                    </button>
                     <button
                       type="button"
                       onClick={() =>
@@ -604,7 +808,7 @@ export function TagManagerModal({
                       }
                       className="rounded-lg border border-white/10 bg-white/5 px-2 py-1 text-[11px] font-medium text-cyan-300 hover:bg-white/10 cursor-pointer"
                     >
-                      Chọn tất cả ({filteredComics.length})
+                      Tất cả ({filteredComics.length})
                     </button>
                     <button
                       type="button"
@@ -620,7 +824,7 @@ export function TagManagerModal({
                   type="text"
                   value={comicFilter}
                   onChange={(e) => setComicFilter(e.target.value)}
-                  placeholder="Tìm nhanh truyện để tích chọn hoặc sửa tag..."
+                  placeholder="Tìm nhanh truyện để tích chọn, đổi tên hoặc sửa tag..."
                   className="h-9 w-full rounded-xl border border-white/10 bg-zinc-900 px-3 text-xs text-zinc-100 placeholder:text-zinc-500 focus:border-violet-400 focus:outline-none"
                 />
 
@@ -628,6 +832,7 @@ export function TagManagerModal({
                   {filteredComics.map((comic) => {
                     const checked = selectedComicIds.includes(comic.id);
                     const meta = resolveComicMeta(comic, metaMap);
+                    const shownTitle = meta.displayTitle || comic.title;
                     const hasTag = Boolean(
                       meta.parody || meta.characters.length > 0 || meta.tags.length > 0
                     );
@@ -649,8 +854,13 @@ export function TagManagerModal({
                           />
                           <div className="min-w-0 flex-1">
                             <p className="truncate text-xs font-semibold text-zinc-100">
-                              {comic.title}
+                              {shownTitle}
                             </p>
+                            {meta.displayTitle && (
+                              <p className="truncate text-[10px] text-zinc-500">
+                                Gốc: {comic.title}
+                              </p>
+                            )}
                             <p className="truncate text-[11px] text-zinc-400">
                               {hasTag
                                 ? `${meta.parody || "Đã tag"} · ${meta.characters.length} NV · ${meta.tags.length} tag`
@@ -675,7 +885,8 @@ export function TagManagerModal({
                 <div className="space-y-2.5 rounded-2xl border border-violet-500/35 bg-violet-950/20 p-4">
                   <div className="flex items-center justify-between text-xs">
                     <span className="font-semibold text-violet-200 truncate pr-2">
-                      Đang quét: {scanTitle}
+                      {busyMode === "rename" ? "Đang Việt hóa tên: " : "Đang quét: "}
+                      {scanTitle}
                     </span>
                     <span className="font-mono tabular-nums text-violet-300">
                       {scanIndex}/{scanTotal}
@@ -683,7 +894,9 @@ export function TagManagerModal({
                   </div>
                   <div className="h-2 overflow-hidden rounded-full bg-white/10">
                     <div
-                      className="h-full bg-violet-500 transition-all duration-200"
+                      className={`h-full transition-all duration-200 ${
+                        busyMode === "rename" ? "bg-[#ff79c6]" : "bg-violet-500"
+                      }`}
                       style={{
                         width: `${Math.round(
                           (scanIndex / Math.max(1, scanTotal)) * 100
@@ -699,23 +912,38 @@ export function TagManagerModal({
                     className="flex h-10 w-full items-center justify-center gap-1.5 rounded-xl border border-rose-500/40 bg-rose-600/20 text-xs font-semibold text-rose-200 hover:bg-rose-600/30 cursor-pointer"
                   >
                     <Square className="h-3.5 w-3.5 fill-current" aria-hidden="true" />
-                    <span>Dừng quét</span>
+                    <span>Dừng lại</span>
                   </button>
                 </div>
               ) : (
-                <button
-                  type="button"
-                  onClick={handleBatchScan}
-                  disabled={selectedComicIds.length === 0}
-                  className="flex h-12 w-full items-center justify-center gap-2 rounded-2xl bg-violet-600 px-4 text-sm font-bold text-white shadow-lg hover:bg-violet-500 active:scale-[0.99] transition cursor-pointer disabled:opacity-50"
-                >
-                  <Wand2 className="h-4.5 w-4.5" aria-hidden="true" />
-                  <span>
-                    {selectedComicIds.length > 0
-                      ? `Quét AI ${selectedComicIds.length} bộ truyện đã chọn`
-                      : "Hãy tích chọn truyện ở trên để quét AI"}
-                  </span>
-                </button>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                  <button
+                    type="button"
+                    onClick={handleBatchRename}
+                    disabled={selectedComicIds.length === 0}
+                    className="flex h-12 w-full items-center justify-center gap-2 rounded-2xl bg-[#ff79c6] px-4 text-xs sm:text-sm font-black text-zinc-950 shadow-lg hover:bg-[#ff92d0] active:scale-[0.99] transition cursor-pointer disabled:opacity-50"
+                  >
+                    <Sparkles className="h-4 w-4 shrink-0" aria-hidden="true" />
+                    <span>
+                      {selectedComicIds.length > 0
+                        ? `AI Đổi Tên (${selectedComicIds.length} bộ)`
+                        : "Chọn truyện để đổi tên"}
+                    </span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleBatchScan}
+                    disabled={selectedComicIds.length === 0}
+                    className="flex h-12 w-full items-center justify-center gap-2 rounded-2xl bg-violet-600 px-4 text-xs sm:text-sm font-bold text-white shadow-lg hover:bg-violet-500 active:scale-[0.99] transition cursor-pointer disabled:opacity-50"
+                  >
+                    <Wand2 className="h-4 w-4 shrink-0" aria-hidden="true" />
+                    <span>
+                      {selectedComicIds.length > 0
+                        ? `AI Tag + Tên (${selectedComicIds.length} bộ)`
+                        : "Chọn truyện để quét"}
+                    </span>
+                  </button>
+                </div>
               )}
 
               <div className="grid grid-cols-2 gap-2 pt-1">

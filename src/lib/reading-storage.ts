@@ -359,6 +359,10 @@ export function resolveComicMeta(
   const local = localMap[comic.id];
   if (local) {
     return {
+      displayTitle:
+        local.displayTitle !== undefined
+          ? local.displayTitle.trim() || undefined
+          : comic.displayTitle?.trim() || undefined,
       parody: local.parody || comic.parody,
       characters:
         local.characters && local.characters.length > 0
@@ -372,12 +376,59 @@ export function resolveComicMeta(
     };
   }
   return {
+    displayTitle: comic.displayTitle?.trim() || undefined,
     parody: comic.parody,
     characters: comic.characters ?? [],
     tags: comic.tags ?? [],
     summary: comic.summary,
-    source: comic.parody || comic.characters?.length ? "drive-meta" : undefined,
+    source:
+      comic.displayTitle || comic.parody || comic.characters?.length
+        ? "drive-meta"
+        : undefined,
   };
+}
+
+export function resolveComicTitle(
+  comic: Pick<ComicSeries, "id" | "title" | "displayTitle">,
+  metaOrMap?: ComicTagMeta | Record<string, ComicTagMeta>
+): string {
+  if (!metaOrMap) {
+    return comic.displayTitle?.trim() || comic.title;
+  }
+  const meta =
+    "characters" in metaOrMap && Array.isArray(metaOrMap.characters)
+      ? (metaOrMap as ComicTagMeta)
+      : (metaOrMap as Record<string, ComicTagMeta>)[comic.id];
+  return meta?.displayTitle?.trim() || comic.displayTitle?.trim() || comic.title;
+}
+
+export function saveBulkDisplayTitles(
+  comics: ComicSeries[],
+  titlesById: Record<string, string>,
+  source: "ai" | "manual" = "ai"
+): void {
+  if (typeof window === "undefined") return;
+  const existing = loadAllComicMeta();
+  const byId = new Map(comics.map((c) => [c.id, c]));
+  const updates: Record<string, ComicTagMeta> = {};
+  const now = Date.now();
+  for (const [comicId, rawTitle] of Object.entries(titlesById)) {
+    const clean = rawTitle.trim();
+    const comic = byId.get(comicId);
+    const cur = comic ? resolveComicMeta(comic, existing) : existing[comicId];
+    updates[comicId] = {
+      parody: cur?.parody,
+      characters: cur?.characters ?? [],
+      tags: cur?.tags ?? [],
+      summary: cur?.summary,
+      displayTitle: clean,
+      updatedAt: now,
+      source,
+    };
+  }
+  if (Object.keys(updates).length > 0) {
+    saveBulkComicMeta(updates);
+  }
 }
 
 export function loadAiKey(): string {

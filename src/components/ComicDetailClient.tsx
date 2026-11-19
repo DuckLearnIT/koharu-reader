@@ -44,6 +44,7 @@ import {
   loadUiTheme,
   markAllChaptersRead,
   resolveComicMeta,
+  resolveComicTitle,
   saveReaderPrefs,
   setChapterReadState,
   splitParodies,
@@ -130,6 +131,8 @@ export function ComicDetailClient({ comic, allComics = [] }: ComicDetailClientPr
   );
 
   const cMeta = useMemo(() => resolveComicMeta(comic, metaMap), [comic, metaMap]);
+  const displayTitle = resolveComicTitle(comic, cMeta);
+  const isRenamed = Boolean(cMeta.displayTitle && cMeta.displayTitle !== comic.title);
   const parodies = useMemo(() => splitParodies(cMeta.parody), [cMeta.parody]);
 
   // Compute tag/parody/character counts across the library for MimiHentai-style "(N)" badges
@@ -223,7 +226,7 @@ export function ComicDetailClient({ comic, allComics = [] }: ComicDetailClientPr
               <ArrowLeft className="h-4.5 w-4.5" aria-hidden="true" />
             </Link>
             <h1 className="truncate text-sm sm:text-base font-bold text-white">
-              {comic.title}
+              {displayTitle}
             </h1>
           </div>
 
@@ -304,8 +307,14 @@ export function ComicDetailClient({ comic, allComics = [] }: ComicDetailClientPr
                 </div>
 
                 <h2 className="text-xl sm:text-2xl font-black leading-snug text-white">
-                  {comic.title}
+                  {displayTitle}
                 </h2>
+
+                {isRenamed && (
+                  <p className="text-[11px] font-mono text-zinc-400 break-words">
+                    Tên gốc: {comic.title}
+                  </p>
+                )}
 
                 {cMeta.summary && (
                   <p className="text-xs sm:text-sm text-zinc-300 leading-relaxed">
@@ -415,7 +424,7 @@ export function ComicDetailClient({ comic, allComics = [] }: ComicDetailClientPr
                     className="flex h-11 items-center gap-1.5 rounded-full border border-white/15 bg-zinc-900/90 px-4 text-xs font-bold text-zinc-200 hover:border-[#ff79c6]/50 transition cursor-pointer"
                   >
                     <Wand2 className="h-4 w-4 text-[#ff79c6]" aria-hidden="true" />
-                    <span>AI Tag</span>
+                    <span>Đổi tên / AI Tag</span>
                   </button>
                 </div>
 

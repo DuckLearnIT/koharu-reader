@@ -16,6 +16,7 @@ export interface ComicChapter {
 }
 
 export interface ComicTagMeta {
+  displayTitle?: string;
   parody?: string;
   characters: string[];
   tags: string[];
@@ -27,6 +28,7 @@ export interface ComicTagMeta {
 export interface ComicSeries {
   id: string;
   title: string;
+  displayTitle?: string;
   coverUrl: string;
   chapterCount: number;
   isOneshot: boolean;

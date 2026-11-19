@@ -16,7 +16,7 @@ import {
   X,
 } from "lucide-react";
 import type { ComicSeries, ComicTagMeta, ReadingProgress } from "@/types/comic";
-import { resolveComicMeta, splitParodies } from "@/lib/reading-storage";
+import { resolveComicMeta, resolveComicTitle, splitParodies } from "@/lib/reading-storage";
 import { withThumbWidth } from "@/lib/image-url";
 
 interface WheelPoolItem {
@@ -491,7 +491,7 @@ export function CharacterWheelModal({
                             ) : null}
                           </div>
                           <span className="truncate text-xs font-medium text-zinc-100">
-                            {c.title}
+                            {resolveComicTitle(c, metaMap)}
                           </span>
                         </Link>
                       );

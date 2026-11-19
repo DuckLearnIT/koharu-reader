@@ -4,7 +4,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { BookOpen, Flame, Search, SlidersHorizontal, Tag, Tv, User, X } from "lucide-react";
 import type { ComicSeries, ComicTagMeta } from "@/types/comic";
-import { splitParodies } from "@/lib/reading-storage";
+import { resolveComicTitle, splitParodies } from "@/lib/reading-storage";
 import { withThumbWidth } from "@/lib/image-url";
 
 interface MimiSearchModalProps {
@@ -47,7 +47,13 @@ export function MimiSearchModal({
     return comics
       .filter((c) => {
         const m = resolvedMetaById[c.id];
-        const hay = [c.title, m?.parody ?? "", ...(m?.characters ?? []), ...(m?.tags ?? [])]
+        const hay = [
+          resolveComicTitle(c, m),
+          c.title,
+          m?.parody ?? "",
+          ...(m?.characters ?? []),
+          ...(m?.tags ?? []),
+        ]
           .join(" ")
           .toLowerCase();
         return hay.includes(q);
@@ -213,7 +219,7 @@ export function MimiSearchModal({
                       </div>
                       <div className="min-w-0 flex-1 space-y-1">
                         <p className="line-clamp-1 text-xs font-bold text-zinc-100">
-                          {comic.title}
+                          {resolveComicTitle(comic, m)}
                         </p>
                         <div className="flex flex-wrap items-center gap-1 text-[10px] text-zinc-400">
                           <span className="rounded bg-zinc-800 px-1.5 py-0.5 text-zinc-200">
