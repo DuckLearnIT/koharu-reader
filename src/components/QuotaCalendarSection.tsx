@@ -209,7 +209,7 @@ export function QuotaCalendarSection({
                 setShowLogModal(true);
               }}
               disabled={snap.remaining <= 0}
-              className="flex h-10 items-center gap-2 rounded-full bg-[#ff79c6] px-4 text-xs font-black text-zinc-950 shadow-lg hover:bg-[#ff92d0] active:scale-95 transition cursor-pointer disabled:opacity-45"
+              className="flex h-11 sm:h-10 w-full sm:w-auto items-center justify-center gap-2 rounded-full bg-[#ff79c6] px-5 text-xs font-black text-zinc-950 shadow-lg hover:bg-[#ff92d0] active:scale-95 transition cursor-pointer disabled:opacity-45"
             >
               <Droplets className="h-4 w-4" aria-hidden="true" />
               <span>Đã xuất (−1 lượt)</span>
@@ -289,7 +289,7 @@ export function QuotaCalendarSection({
               type="button"
               onClick={() => shiftMonth(-1)}
               aria-label="Tháng trước"
-              className="flex h-8 w-8 items-center justify-center rounded-lg border border-white/10 bg-zinc-900 text-zinc-300 hover:text-white cursor-pointer"
+              className="flex h-10 w-10 sm:h-9 sm:w-9 items-center justify-center rounded-xl border border-white/10 bg-zinc-900 text-zinc-300 hover:text-white active:scale-95 cursor-pointer"
             >
               <ChevronLeft className="h-4 w-4" aria-hidden="true" />
             </button>
@@ -307,13 +307,13 @@ export function QuotaCalendarSection({
               type="button"
               onClick={() => shiftMonth(1)}
               aria-label="Tháng sau"
-              className="flex h-8 w-8 items-center justify-center rounded-lg border border-white/10 bg-zinc-900 text-zinc-300 hover:text-white cursor-pointer"
+              className="flex h-10 w-10 sm:h-9 sm:w-9 items-center justify-center rounded-xl border border-white/10 bg-zinc-900 text-zinc-300 hover:text-white active:scale-95 cursor-pointer"
             >
               <ChevronRight className="h-4 w-4" aria-hidden="true" />
             </button>
           </div>
 
-          <div className="grid grid-cols-7 gap-1.5 text-center text-[11px] font-bold text-zinc-500">
+          <div className="grid grid-cols-7 gap-1 sm:gap-1.5 text-center text-[11px] font-bold text-zinc-500">
             {WEEKDAY_HEADERS.map((d) => (
               <div key={d} className="py-1">
                 {d}
@@ -321,10 +321,10 @@ export function QuotaCalendarSection({
             ))}
           </div>
 
-          <div className="grid grid-cols-7 gap-1.5">
+          <div className="grid grid-cols-7 gap-1 sm:gap-1.5">
             {calendarCells.map((cell, idx) => {
               if (!cell) {
-                return <div key={`empty-${idx}`} className="h-12 rounded-xl" />;
+                return <div key={`empty-${idx}`} className="h-11 sm:h-12 rounded-xl" />;
               }
               const recs = recordsByDate[cell.dateKey] ?? [];
               const isToday = cell.dateKey === todayKey;
@@ -334,7 +334,7 @@ export function QuotaCalendarSection({
                   key={cell.dateKey}
                   type="button"
                   onClick={() => setSelectedDayKey(cell.dateKey)}
-                  className={`flex h-12 flex-col items-center justify-center gap-0.5 rounded-xl border text-xs transition cursor-pointer ${
+                  className={`flex h-11 sm:h-12 flex-col items-center justify-center gap-0.5 rounded-xl border text-xs active:scale-95 transition cursor-pointer ${
                     isSelected
                       ? "border-[#ff79c6] bg-[#ff79c6]/20 text-white font-black"
                       : recs.length > 0
@@ -476,12 +476,15 @@ export function QuotaCalendarSection({
       {showLogModal && (
         <div
           onClick={() => setShowLogModal(false)}
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4 backdrop-blur-sm"
+          className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/80 p-0 sm:p-4 backdrop-blur-sm"
         >
           <div
             onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-md rounded-2xl border border-white/15 bg-[#111218] p-5 space-y-4 shadow-2xl"
+            className="w-full sm:max-w-md rounded-t-3xl sm:rounded-2xl border border-white/15 bg-[#111218] p-5 safe-bottom space-y-4 shadow-2xl"
           >
+            <div className="flex justify-center sm:hidden" aria-hidden="true">
+              <span className="h-1 w-10 rounded-full bg-zinc-700" />
+            </div>
             <div className="flex items-start gap-3">
               <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#ff79c6]/20 text-[#ff79c6]">
                 <Droplets className="h-5 w-5" aria-hidden="true" />
@@ -513,7 +516,7 @@ export function QuotaCalendarSection({
               <select
                 value={pickComicId}
                 onChange={(e) => setPickComicId(e.target.value)}
-                className="h-10 w-full rounded-xl border border-white/15 bg-zinc-900 px-3 text-xs text-white focus:border-[#ff79c6] focus:outline-none"
+                className="h-11 w-full rounded-xl border border-white/15 bg-zinc-900 px-3 text-xs text-white focus:border-[#ff79c6] focus:outline-none"
               >
                 {comics.map((c) => (
                   <option key={c.id} value={c.id}>
@@ -527,14 +530,14 @@ export function QuotaCalendarSection({
               <button
                 type="button"
                 onClick={() => setShowLogModal(false)}
-                className="flex h-10 flex-1 items-center justify-center rounded-xl border border-white/10 bg-zinc-900 text-xs font-bold text-zinc-300 cursor-pointer"
+                className="flex h-11 flex-1 items-center justify-center rounded-xl border border-white/10 bg-zinc-900 text-xs font-bold text-zinc-300 active:scale-95 cursor-pointer"
               >
                 Hủy
               </button>
               <button
                 type="button"
                 onClick={handleConfirmManualNut}
-                className="flex h-10 flex-1 items-center justify-center gap-1.5 rounded-xl bg-[#ff79c6] text-xs font-black text-zinc-950 hover:bg-[#ff92d0] cursor-pointer"
+                className="flex h-11 flex-1 items-center justify-center gap-1.5 rounded-xl bg-[#ff79c6] text-xs font-black text-zinc-950 hover:bg-[#ff92d0] active:scale-95 cursor-pointer"
               >
                 <Droplets className="h-4 w-4" aria-hidden="true" />
                 <span>Xác nhận (−1)</span>

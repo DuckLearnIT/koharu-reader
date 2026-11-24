@@ -199,8 +199,12 @@ export function PackBuilderModal({
         aria-label="Đọc Pack — Chọn nhiều truyện đọc tuần tự"
         className="flex h-[92dvh] sm:h-[86dvh] w-full max-w-4xl flex-col overflow-hidden rounded-t-3xl sm:rounded-3xl border border-white/15 bg-[#0c0d13] shadow-2xl safe-bottom"
       >
+        <div className="flex justify-center pt-2.5 pb-0.5 sm:hidden" aria-hidden="true">
+          <span className="h-1 w-10 rounded-full bg-zinc-700" />
+        </div>
+
         {/* Header */}
-        <div className="flex items-center justify-between gap-2 border-b border-white/10 px-4 sm:px-5 py-3.5">
+        <div className="flex items-center justify-between gap-2 border-b border-white/10 px-4 sm:px-5 py-3 sm:py-3.5">
           <div className="flex items-center gap-2.5 min-w-0">
             <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[#ff79c6]/20 border border-[#ff79c6]/40 text-[#ff79c6]">
               <Layers className="h-4.5 w-4.5" aria-hidden="true" />
@@ -209,8 +213,8 @@ export function PackBuilderModal({
               <h2 className="truncate text-sm font-black text-white">
                 Đọc Pack (Mở nhiều bộ · Đọc xong tự đóng)
               </h2>
-              <p className="text-[11px] text-zinc-400">
-                Xem thử vài trang trước khi thêm vào Pack rồi đọc liền mạch từng bộ
+              <p className="truncate text-[11px] text-zinc-400">
+                Xem thử vài trang trước khi thêm vào Pack rồi đọc liền mạch
               </p>
             </div>
           </div>
@@ -219,7 +223,7 @@ export function PackBuilderModal({
             type="button"
             onClick={onClose}
             aria-label="Đóng Pack"
-            className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-zinc-800 text-zinc-300 hover:text-white cursor-pointer"
+            className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-zinc-800 text-zinc-300 hover:text-white active:scale-95 cursor-pointer"
           >
             <X className="h-4 w-4" aria-hidden="true" />
           </button>
@@ -227,28 +231,28 @@ export function PackBuilderModal({
 
         {/* Mode Tabs */}
         <div className="flex items-center justify-between gap-2 border-b border-white/10 bg-zinc-950/60 px-4 sm:px-5 py-2">
-          <div className="flex gap-1.5">
+          <div className="flex flex-1 md:flex-none gap-1.5">
             <button
               type="button"
               onClick={() => setTab("browse")}
-              className={`rounded-full px-3.5 py-1.5 text-xs font-bold transition cursor-pointer ${
+              className={`flex-1 md:flex-none rounded-full px-3.5 py-2 sm:py-1.5 text-xs font-bold active:scale-95 transition cursor-pointer ${
                 tab === "browse"
                   ? "bg-[#ff79c6] text-zinc-950"
                   : "bg-zinc-900 text-zinc-300 hover:text-white"
               }`}
             >
-              Chọn truyện &amp; Xem thử
+              Chọn &amp; Xem thử
             </button>
             <button
               type="button"
               onClick={() => setTab("queue")}
-              className={`flex items-center gap-1.5 rounded-full px-3.5 py-1.5 text-xs font-bold transition cursor-pointer ${
+              className={`flex flex-1 md:flex-none items-center justify-center gap-1.5 rounded-full px-3.5 py-2 sm:py-1.5 text-xs font-bold active:scale-95 transition cursor-pointer ${
                 tab === "queue"
                   ? "bg-[#ff79c6] text-zinc-950"
                   : "bg-zinc-900 text-zinc-300 hover:text-white"
               }`}
             >
-              <span>Pack đang mở</span>
+              <span>Pack</span>
               <span
                 className={`rounded-full px-1.5 py-0.2 font-mono text-[10px] ${
                   tab === "queue"
@@ -265,7 +269,7 @@ export function PackBuilderModal({
             <button
               type="button"
               onClick={handleStartPack}
-              className="flex h-8 items-center gap-1.5 rounded-full bg-[#ff79c6] px-3.5 text-xs font-black text-zinc-950 hover:bg-[#ff92d0] active:scale-95 transition cursor-pointer"
+              className="hidden md:flex h-9 items-center gap-1.5 rounded-full bg-[#ff79c6] px-4 text-xs font-black text-zinc-950 hover:bg-[#ff92d0] active:scale-95 transition cursor-pointer"
             >
               <Play className="h-3.5 w-3.5 fill-current" aria-hidden="true" />
               <span>Đọc Pack ({packItems.length})</span>
@@ -277,11 +281,11 @@ export function PackBuilderModal({
         {tab === "browse" ? (
           <div className="flex flex-1 min-h-0 flex-col md:flex-row">
             {/* Left column: Comic Picker */}
-            <div className="flex md:w-72 shrink-0 flex-col border-b md:border-b-0 md:border-r border-white/10 max-h-[34%] md:max-h-none">
+            <div className="flex md:w-72 shrink-0 flex-col border-b md:border-b-0 md:border-r border-white/10 max-h-[36%] md:max-h-none">
               <div className="p-2.5 border-b border-white/5">
                 <div className="relative">
                   <Search
-                    className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-zinc-500"
+                    className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-zinc-500"
                     aria-hidden="true"
                   />
                   <input
@@ -289,7 +293,7 @@ export function PackBuilderModal({
                     value={query}
                     onChange={(e) => setQuery(e.target.value)}
                     placeholder="Tìm truyện, nhân vật, tag..."
-                    className="h-8 w-full rounded-lg border border-white/10 bg-zinc-900 pl-8 pr-2.5 text-xs text-white placeholder:text-zinc-500 focus:border-[#ff79c6] focus:outline-none"
+                    className="h-10 sm:h-9 w-full rounded-xl border border-white/10 bg-zinc-900 pl-9 pr-2.5 text-xs text-white placeholder:text-zinc-500 focus:border-[#ff79c6] focus:outline-none"
                   />
                 </div>
               </div>
@@ -479,7 +483,7 @@ export function PackBuilderModal({
                           Chương này chưa có ảnh xem trước.
                         </p>
                       ) : (
-                        <div className="grid grid-cols-3 sm:grid-cols-6 gap-2">
+                        <div className="grid grid-cols-2 sm:grid-cols-6 gap-2">
                           {previewPages.map((pg) => (
                             <button
                               key={pg.id}
@@ -592,26 +596,26 @@ export function PackBuilderModal({
                           disabled={idx === 0}
                           onClick={() => movePackItem(item.id, -1)}
                           aria-label="Đẩy lên"
-                          className="flex h-8 w-8 items-center justify-center rounded-lg bg-zinc-800 text-zinc-300 hover:text-white disabled:opacity-30 cursor-pointer"
+                          className="flex h-9 w-9 items-center justify-center rounded-lg bg-zinc-800 text-zinc-300 hover:text-white active:scale-95 disabled:opacity-30 cursor-pointer"
                         >
-                          <ArrowUp className="h-3.5 w-3.5" aria-hidden="true" />
+                          <ArrowUp className="h-4 w-4" aria-hidden="true" />
                         </button>
                         <button
                           type="button"
                           disabled={idx === packItems.length - 1}
                           onClick={() => movePackItem(item.id, 1)}
                           aria-label="Đẩy xuống"
-                          className="flex h-8 w-8 items-center justify-center rounded-lg bg-zinc-800 text-zinc-300 hover:text-white disabled:opacity-30 cursor-pointer"
+                          className="flex h-9 w-9 items-center justify-center rounded-lg bg-zinc-800 text-zinc-300 hover:text-white active:scale-95 disabled:opacity-30 cursor-pointer"
                         >
-                          <ArrowDown className="h-3.5 w-3.5" aria-hidden="true" />
+                          <ArrowDown className="h-4 w-4" aria-hidden="true" />
                         </button>
                         <button
                           type="button"
                           onClick={() => removeFromPack(item.id)}
                           aria-label="Đóng khỏi Pack"
-                          className="flex h-8 w-8 items-center justify-center rounded-lg bg-zinc-800 text-zinc-400 hover:bg-rose-500/20 hover:text-rose-300 cursor-pointer"
+                          className="flex h-9 w-9 items-center justify-center rounded-lg bg-zinc-800 text-zinc-400 hover:bg-rose-500/20 hover:text-rose-300 active:scale-95 cursor-pointer"
                         >
-                          <X className="h-3.5 w-3.5" aria-hidden="true" />
+                          <X className="h-4 w-4" aria-hidden="true" />
                         </button>
                       </div>
                     </div>
@@ -619,6 +623,20 @@ export function PackBuilderModal({
                 </div>
               </>
             )}
+          </div>
+        )}
+
+        {/* Sticky Mobile Pack Start Footer */}
+        {packItems.length > 0 && (
+          <div className="md:hidden border-t border-white/10 bg-zinc-950/95 px-4 py-2.5">
+            <button
+              type="button"
+              onClick={handleStartPack}
+              className="flex h-11 w-full items-center justify-center gap-2 rounded-xl bg-[#ff79c6] text-xs font-black text-zinc-950 shadow-lg active:scale-[0.98] transition cursor-pointer"
+            >
+              <Play className="h-4 w-4 fill-current" aria-hidden="true" />
+              <span>Bắt đầu đọc Pack ({packItems.length} tab)</span>
+            </button>
           </div>
         )}
       </div>

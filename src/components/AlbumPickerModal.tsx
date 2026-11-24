@@ -41,7 +41,10 @@ export function AlbumPickerModal({ comic, onClose }: AlbumPickerModalProps) {
         aria-label="Thêm vào Album"
         className="flex max-h-[82dvh] w-full max-w-md flex-col overflow-hidden rounded-t-3xl sm:rounded-2xl border border-white/10 bg-[#111116] shadow-2xl safe-bottom"
       >
-        <div className="flex items-center justify-between border-b border-white/10 px-5 py-4">
+        <div className="flex justify-center pt-2.5 pb-0.5 sm:hidden" aria-hidden="true">
+          <span className="h-1 w-10 rounded-full bg-zinc-700" />
+        </div>
+        <div className="flex items-center justify-between border-b border-white/10 px-4 sm:px-5 py-3.5 sm:py-4">
           <div className="min-w-0">
             <h2 className="flex items-center gap-2 text-sm font-bold text-white">
               <FolderHeart className="h-4 w-4 text-[#ff79c6]" aria-hidden="true" />
@@ -53,7 +56,7 @@ export function AlbumPickerModal({ comic, onClose }: AlbumPickerModalProps) {
             type="button"
             onClick={onClose}
             aria-label="Đóng"
-            className="flex h-9 w-9 items-center justify-center rounded-xl bg-zinc-800 text-zinc-300 hover:text-white cursor-pointer"
+            className="flex h-10 w-10 items-center justify-center rounded-xl bg-zinc-800 text-zinc-300 hover:text-white active:scale-95 transition cursor-pointer"
           >
             <X className="h-4 w-4" aria-hidden="true" />
           </button>

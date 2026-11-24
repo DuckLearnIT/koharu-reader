@@ -239,12 +239,12 @@ export function ComicDetailClient({ comic, allComics = [] }: ComicDetailClientPr
 
       {/* Top Sticky Header */}
       <header className="sticky top-0 z-30 safe-top border-b border-white/5 bg-[#09090b]/85 backdrop-blur-md">
-        <div className="mx-auto flex max-w-5xl items-center justify-between gap-3 px-4 py-2.5">
-          <div className="flex min-w-0 items-center gap-3">
+        <div className="mx-auto flex max-w-5xl items-center justify-between gap-2.5 px-3 sm:px-4 py-2.5">
+          <div className="flex min-w-0 items-center gap-2.5 sm:gap-3">
             <Link
               href="/"
               aria-label="Quay lại thư viện"
-              className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-white/10 bg-zinc-900 text-zinc-200 hover:border-[#ff79c6]/50 hover:text-[#ff79c6] transition"
+              className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full border border-white/10 bg-zinc-900 text-zinc-200 hover:border-[#ff79c6]/50 hover:text-[#ff79c6] active:scale-95 transition"
             >
               <ArrowLeft className="h-4.5 w-4.5" aria-hidden="true" />
             </Link>
@@ -258,7 +258,7 @@ export function ComicDetailClient({ comic, allComics = [] }: ComicDetailClientPr
               type="button"
               onClick={() => setShowSettingsModal(true)}
               aria-label="Cài đặt đọc truyện"
-              className="flex h-9 w-9 items-center justify-center rounded-full border border-white/10 bg-zinc-900 text-zinc-300 hover:border-[#ff79c6]/50 hover:text-[#ff79c6] cursor-pointer"
+              className="flex h-10 w-10 items-center justify-center rounded-full border border-white/10 bg-zinc-900 text-zinc-300 hover:border-[#ff79c6]/50 hover:text-[#ff79c6] active:scale-95 cursor-pointer"
             >
               <Settings className="h-4 w-4" aria-hidden="true" />
             </button>
@@ -266,14 +266,14 @@ export function ComicDetailClient({ comic, allComics = [] }: ComicDetailClientPr
               type="button"
               onClick={() => toggleFavorite(comic.id)}
               aria-label={isFavorite ? "Bỏ lưu truyện" : "Lưu truyện"}
-              className={`flex h-9 items-center gap-1.5 rounded-full border px-3 text-xs font-bold transition cursor-pointer ${
+              className={`flex h-10 items-center gap-1.5 rounded-full border px-3.5 text-xs font-bold active:scale-95 transition cursor-pointer ${
                 isFavorite
                   ? "border-[#ff79c6] bg-[#ff79c6]/20 text-[#ff79c6]"
                   : "border-white/10 bg-zinc-900 text-zinc-200 hover:border-white/25"
               }`}
             >
               <Bookmark
-                className={`h-3.5 w-3.5 ${isFavorite ? "fill-current" : ""}`}
+                className={`h-4 w-4 sm:h-3.5 sm:w-3.5 ${isFavorite ? "fill-current" : ""}`}
                 aria-hidden="true"
               />
               <span className="hidden sm:inline">{isFavorite ? "Đã lưu" : "Lưu truyện"}</span>
@@ -423,47 +423,49 @@ export function ComicDetailClient({ comic, allComics = [] }: ComicDetailClientPr
 
               {/* Action Buttons Row (Bắt đầu đọc + Lưu + Album + Chế độ đọc + AI Tag) */}
               <div className="space-y-3 pt-1">
-                <div className="flex flex-wrap items-center gap-2">
+                <div className="flex flex-col sm:flex-row sm:flex-wrap sm:items-center gap-2">
                   {primaryChapterId && (
                     <Link
                       href={`/read/${encodeURIComponent(comic.id)}/${encodeURIComponent(
                         primaryChapterId
                       )}`}
-                      className="flex h-11 items-center justify-center gap-2 rounded-full bg-[#ff79c6] px-6 text-sm font-black text-zinc-950 shadow-lg shadow-[#ff79c6]/20 hover:bg-[#ff92d0] active:scale-[0.98] transition"
+                      className="flex h-12 sm:h-11 w-full sm:w-auto items-center justify-center gap-2 rounded-full bg-[#ff79c6] px-6 text-sm font-black text-zinc-950 shadow-lg shadow-[#ff79c6]/20 hover:bg-[#ff92d0] active:scale-[0.98] transition"
                     >
                       <Play className="h-4 w-4 fill-current" aria-hidden="true" />
                       <span>{primaryLabel}</span>
                     </Link>
                   )}
 
-                  <button
-                    type="button"
-                    onClick={() => setShowPackModal(true)}
-                    className="flex h-11 items-center gap-1.5 rounded-full border border-[#ff79c6]/40 bg-[#ff79c6]/15 px-4 text-xs font-bold text-[#ff79c6] hover:bg-[#ff79c6]/25 transition cursor-pointer"
-                  >
-                    <Layers className="h-4 w-4" aria-hidden="true" />
-                    <span>
-                      Pack / Xem thử{packItems.length > 0 ? ` (${packItems.length})` : ""}
-                    </span>
-                  </button>
+                  <div className="grid grid-cols-3 sm:flex sm:flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setShowPackModal(true)}
+                      className="flex h-11 items-center justify-center gap-1.5 rounded-full border border-[#ff79c6]/40 bg-[#ff79c6]/15 px-2.5 sm:px-4 text-xs font-bold text-[#ff79c6] hover:bg-[#ff79c6]/25 active:scale-95 transition cursor-pointer"
+                    >
+                      <Layers className="h-4 w-4 shrink-0" aria-hidden="true" />
+                      <span className="truncate">
+                        Pack{packItems.length > 0 ? ` (${packItems.length})` : ""}
+                      </span>
+                    </button>
 
-                  <button
-                    type="button"
-                    onClick={() => setShowAlbumModal(true)}
-                    className="flex h-11 items-center gap-1.5 rounded-full border border-white/15 bg-zinc-900/90 px-4 text-xs font-bold text-white hover:border-[#ff79c6]/50 transition cursor-pointer"
-                  >
-                    <FolderPlus className="h-4 w-4 text-[#ff79c6]" aria-hidden="true" />
-                    <span>Thêm vào Album</span>
-                  </button>
+                    <button
+                      type="button"
+                      onClick={() => setShowAlbumModal(true)}
+                      className="flex h-11 items-center justify-center gap-1.5 rounded-full border border-white/15 bg-zinc-900/90 px-2.5 sm:px-4 text-xs font-bold text-white hover:border-[#ff79c6]/50 active:scale-95 transition cursor-pointer"
+                    >
+                      <FolderPlus className="h-4 w-4 shrink-0 text-[#ff79c6]" aria-hidden="true" />
+                      <span className="truncate">Album</span>
+                    </button>
 
-                  <button
-                    type="button"
-                    onClick={() => setShowTagModal(true)}
-                    className="flex h-11 items-center gap-1.5 rounded-full border border-white/15 bg-zinc-900/90 px-4 text-xs font-bold text-zinc-200 hover:border-[#ff79c6]/50 transition cursor-pointer"
-                  >
-                    <Wand2 className="h-4 w-4 text-[#ff79c6]" aria-hidden="true" />
-                    <span>Đổi tên / AI Tag</span>
-                  </button>
+                    <button
+                      type="button"
+                      onClick={() => setShowTagModal(true)}
+                      className="flex h-11 items-center justify-center gap-1.5 rounded-full border border-white/15 bg-zinc-900/90 px-2.5 sm:px-4 text-xs font-bold text-zinc-200 hover:border-[#ff79c6]/50 active:scale-95 transition cursor-pointer"
+                    >
+                      <Wand2 className="h-4 w-4 shrink-0 text-[#ff79c6]" aria-hidden="true" />
+                      <span className="truncate">AI Tag</span>
+                    </button>
+                  </div>
                 </div>
 
                 {/* Reading mode toggle & Mimi Reaction Bar */}
@@ -472,7 +474,7 @@ export function ComicDetailClient({ comic, allComics = [] }: ComicDetailClientPr
                     <button
                       type="button"
                       onClick={() => saveReaderPrefs({ ...prefs, readingMode: "vertical" })}
-                      className={`h-8 rounded-full px-3 text-xs font-semibold transition cursor-pointer ${
+                      className={`h-9 rounded-full px-3.5 text-xs font-semibold active:scale-95 transition cursor-pointer ${
                         !isPaged
                           ? "bg-[#ff79c6]/20 border border-[#ff79c6]/50 text-[#ff79c6]"
                           : "border border-white/10 bg-zinc-900/80 text-zinc-300"
@@ -489,7 +491,7 @@ export function ComicDetailClient({ comic, allComics = [] }: ComicDetailClientPr
                             prefs.readingMode === "paged-rtl" ? "paged-rtl" : "paged-ltr",
                         })
                       }
-                      className={`h-8 rounded-full px-3 text-xs font-semibold transition cursor-pointer ${
+                      className={`h-9 rounded-full px-3.5 text-xs font-semibold active:scale-95 transition cursor-pointer ${
                         isPaged
                           ? "bg-[#ff79c6]/20 border border-[#ff79c6]/50 text-[#ff79c6]"
                           : "border border-white/10 bg-zinc-900/80 text-zinc-300"
@@ -509,7 +511,7 @@ export function ComicDetailClient({ comic, allComics = [] }: ComicDetailClientPr
                           key={emoji}
                           type="button"
                           onClick={() => toggleReaction(comic.id, emoji)}
-                          className={`flex h-8 items-center gap-1 rounded-full border px-2.5 text-xs font-bold transition cursor-pointer ${
+                          className={`flex h-9 items-center gap-1 rounded-full border px-3 text-xs font-bold active:scale-95 transition cursor-pointer ${
                             active
                               ? "border-[#ff79c6] bg-[#ff79c6]/20 text-white"
                               : "border-white/10 bg-zinc-900/70 text-zinc-300 hover:border-white/25"
@@ -543,7 +545,7 @@ export function ComicDetailClient({ comic, allComics = [] }: ComicDetailClientPr
                       comic.chapters.map((c) => c.id)
                     )
                   }
-                  className="flex h-8 items-center gap-1.5 rounded-full border border-white/10 bg-zinc-900 px-3 text-xs font-semibold text-zinc-200 hover:border-white/20 cursor-pointer"
+                  className="flex h-9 items-center gap-1.5 rounded-full border border-white/10 bg-zinc-900 px-3 text-xs font-semibold text-zinc-200 hover:border-white/20 active:scale-95 cursor-pointer"
                 >
                   <CheckCheck className="h-3.5 w-3.5 text-emerald-400" aria-hidden="true" />
                   <span>Đánh dấu đã đọc</span>
@@ -554,7 +556,7 @@ export function ComicDetailClient({ comic, allComics = [] }: ComicDetailClientPr
                   type="button"
                   onClick={() => setGridView((v) => !v)}
                   aria-label={gridView ? "Chuyển sang danh sách" : "Chuyển sang ô lưới"}
-                  className="flex h-8 w-8 items-center justify-center rounded-full border border-white/10 bg-zinc-900 text-zinc-200 hover:border-[#ff79c6]/40 cursor-pointer"
+                  className="flex h-9 w-9 items-center justify-center rounded-full border border-white/10 bg-zinc-900 text-zinc-200 hover:border-[#ff79c6]/40 active:scale-95 cursor-pointer"
                 >
                   {gridView ? (
                     <List className="h-4 w-4 text-[#ff79c6]" aria-hidden="true" />
@@ -567,7 +569,7 @@ export function ComicDetailClient({ comic, allComics = [] }: ComicDetailClientPr
                 <button
                   type="button"
                   onClick={() => setDescending((prev) => !prev)}
-                  className="flex h-8 items-center gap-1.5 rounded-full border border-white/10 bg-zinc-900 px-3 text-xs font-semibold text-zinc-200 hover:border-[#ff79c6]/40 cursor-pointer"
+                  className="flex h-9 items-center gap-1.5 rounded-full border border-white/10 bg-zinc-900 px-3 text-xs font-semibold text-zinc-200 hover:border-[#ff79c6]/40 active:scale-95 cursor-pointer"
                 >
                   <ArrowUpDown className="h-3.5 w-3.5 text-[#ff79c6]" aria-hidden="true" />
                   <span>{descending ? "Mới nhất trước" : "Từ đầu"}</span>
@@ -587,7 +589,7 @@ export function ComicDetailClient({ comic, allComics = [] }: ComicDetailClientPr
                 value={chapterQuery}
                 onChange={(e) => setChapterQuery(e.target.value)}
                 placeholder="Tìm nhanh tập / chương..."
-                className="h-10 w-full rounded-xl border border-white/10 bg-zinc-900 pl-10 pr-3 text-sm text-zinc-100 placeholder:text-zinc-500 focus:border-[#ff79c6] focus:outline-none"
+                className="h-11 w-full rounded-xl border border-white/10 bg-zinc-900 pl-10 pr-3 text-sm text-zinc-100 placeholder:text-zinc-500 focus:border-[#ff79c6] focus:outline-none"
               />
             </div>
           )}

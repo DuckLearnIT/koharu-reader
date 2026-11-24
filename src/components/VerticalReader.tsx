@@ -325,6 +325,8 @@ export function VerticalReader({
   const latestPageRef = useRef(currentPage);
   const lastPagedModeRef = useRef<"paged-ltr" | "paged-rtl">("paged-ltr");
   const touchStartRef = useRef<{ x: number; y: number } | null>(null);
+  const vTouchStartRef = useRef<{ x: number; y: number } | null>(null);
+  const suppressClickAfterScrollRef = useRef(false);
   const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useEffect(() => {
@@ -977,11 +979,11 @@ export function VerticalReader({
             : "-translate-y-full opacity-0 pointer-events-none"
         }`}
       >
-        <div className="mx-auto flex max-w-4xl items-center justify-between gap-1.5 px-2.5 sm:px-4 pb-2.5 pt-1">
+        <div className="mx-auto flex max-w-4xl items-center justify-between gap-1 sm:gap-1.5 px-2 sm:px-4 pb-2 pt-1">
           <Link
             href={`/comic/${encodeURIComponent(comic.id)}`}
             aria-label="Quay lại chi tiết truyện"
-            className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl text-zinc-200 hover:bg-zinc-800/80 active:scale-95 transition"
+            className="flex h-11 w-11 sm:h-10 sm:w-10 shrink-0 items-center justify-center rounded-xl text-zinc-200 hover:bg-zinc-800/80 active:scale-95 transition"
           >
             <ArrowLeft className="h-5 w-5" aria-hidden="true" />
           </Link>
@@ -991,7 +993,7 @@ export function VerticalReader({
             type="button"
             onClick={() => setShowChapters(true)}
             aria-label="Chọn tập hoặc chương khác"
-            className="group flex min-w-0 flex-1 flex-col items-center justify-center rounded-xl px-2 py-1 hover:bg-zinc-800/60 active:scale-[0.99] transition cursor-pointer"
+            className="group flex min-w-0 flex-1 flex-col items-center justify-center rounded-xl px-1.5 sm:px-2 py-1 hover:bg-zinc-800/60 active:scale-[0.99] transition cursor-pointer"
           >
             <span className="max-w-full truncate text-[11px] font-medium text-zinc-400">
               {displayTitle}
@@ -1012,10 +1014,10 @@ export function VerticalReader({
                 type="button"
                 onClick={() => setShowPackDrawer(true)}
                 title="Mở danh sách Tab trong Pack"
-                className="flex h-10 items-center gap-1 rounded-xl border border-[#ff79c6]/45 bg-[#ff79c6]/15 px-2.5 text-xs font-bold text-[#ff79c6] hover:bg-[#ff79c6]/25 active:scale-95 transition cursor-pointer"
+                className="flex h-9 sm:h-10 items-center gap-1 rounded-xl border border-[#ff79c6]/45 bg-[#ff79c6]/15 px-2 sm:px-2.5 text-xs font-bold text-[#ff79c6] hover:bg-[#ff79c6]/25 active:scale-95 transition cursor-pointer"
               >
                 <Layers className="h-3.5 w-3.5" aria-hidden="true" />
-                <span className="font-mono">
+                <span className="font-mono text-[11px] sm:text-xs">
                   {currentPackIndex >= 0 ? `${currentPackIndex + 1}/` : ""}
                   {packItems.length}
                 </span>
@@ -1030,7 +1032,7 @@ export function VerticalReader({
                   ? "No Nut November (Tháng 11) — 0 lượt nut, vẫn được đọc"
                   : "Ghi nhận đã xuất (-1 lượt Nut tuần này)"
               }
-              className={`flex h-10 items-center gap-1 rounded-xl border px-2.5 text-xs font-bold active:scale-95 transition cursor-pointer ${
+              className={`flex h-9 sm:h-10 items-center gap-1 rounded-xl border px-2 sm:px-2.5 text-xs font-bold active:scale-95 transition cursor-pointer ${
                 quotaSnap.isNNN
                   ? "border-amber-500/45 bg-amber-500/15 text-amber-300 hover:bg-amber-500/25"
                   : quotaSnap.remaining <= 1
@@ -1039,7 +1041,7 @@ export function VerticalReader({
               }`}
             >
               <Droplets className="h-3.5 w-3.5" aria-hidden="true" />
-              <span className="font-mono">
+              <span className="font-mono text-[11px] sm:text-xs">
                 {quotaSnap.isNNN
                   ? "NNN"
                   : `${quotaSnap.remaining}/${WEEKLY_NUT_LIMIT}`}
@@ -1050,7 +1052,7 @@ export function VerticalReader({
               type="button"
               onClick={quickToggleMode}
               title={isPaged ? "Đổi sang Lướt dọc" : "Đổi sang Bấm từng trang"}
-              className="flex h-10 items-center gap-1.5 rounded-xl border border-zinc-800 bg-zinc-900/90 px-2.5 text-xs font-semibold text-zinc-200 hover:border-zinc-700 active:scale-95 transition cursor-pointer"
+              className="hidden sm:flex h-10 items-center gap-1.5 rounded-xl border border-zinc-800 bg-zinc-900/90 px-2.5 text-xs font-semibold text-zinc-200 hover:border-zinc-700 active:scale-95 transition cursor-pointer"
             >
               {isPaged ? (
                 <>
@@ -1075,7 +1077,7 @@ export function VerticalReader({
                 showToast(nowFav ? "Đã thêm vào Yêu thích" : "Đã bỏ Yêu thích", 1600);
               }}
               aria-label={isFavorite ? "Bỏ yêu thích" : "Thêm vào yêu thích"}
-              className={`flex h-10 w-10 items-center justify-center rounded-xl transition active:scale-95 cursor-pointer ${
+              className={`hidden sm:flex h-10 w-10 items-center justify-center rounded-xl transition active:scale-95 cursor-pointer ${
                 isFavorite
                   ? "bg-rose-500/15 text-rose-400"
                   : "text-zinc-300 hover:bg-zinc-800/80"
@@ -1104,7 +1106,7 @@ export function VerticalReader({
               type="button"
               onClick={() => setShowSettings((s) => !s)}
               aria-label="Cài đặt đọc truyện"
-              className="flex h-10 w-10 items-center justify-center rounded-xl text-zinc-200 hover:bg-zinc-800/80 active:scale-95 transition cursor-pointer"
+              className="flex h-11 w-11 sm:h-10 sm:w-10 items-center justify-center rounded-xl text-zinc-200 hover:bg-zinc-800/80 active:scale-95 transition cursor-pointer"
             >
               <SlidersHorizontal className="h-5 w-5" aria-hidden="true" />
             </button>
@@ -1205,8 +1207,10 @@ export function VerticalReader({
                     nextChapter.id
                   )}`}
                   onClick={(e) => e.stopPropagation()}
-                  className={`fixed z-20 flex items-center gap-2 rounded-full bg-rose-600/95 px-4 py-2 text-xs font-bold text-white shadow-xl shadow-rose-950/60 backdrop-blur-md active:scale-95 transition ${
-                    showHud ? "bottom-22" : "bottom-5"
+                  className={`fixed z-20 flex items-center gap-2 rounded-full bg-rose-600/95 px-4 py-2.5 text-xs font-bold text-white shadow-xl shadow-rose-950/60 backdrop-blur-md active:scale-95 transition ${
+                    showHud
+                      ? "bottom-32 sm:bottom-22"
+                      : "bottom-[max(1.25rem,calc(env(safe-area-inset-bottom)+0.75rem))]"
                   }`}
                 >
                   <span className="truncate max-w-[210px]">
@@ -1220,7 +1224,31 @@ export function VerticalReader({
         </main>
       ) : (
         <main
+          onTouchStart={(e) => {
+            suppressClickAfterScrollRef.current = false;
+            if (e.touches.length === 1) {
+              vTouchStartRef.current = {
+                x: e.touches[0].clientX,
+                y: e.touches[0].clientY,
+              };
+            } else {
+              vTouchStartRef.current = null;
+            }
+          }}
+          onTouchMove={(e) => {
+            const start = vTouchStartRef.current;
+            if (!start || e.touches.length !== 1) return;
+            const dx = e.touches[0].clientX - start.x;
+            const dy = e.touches[0].clientY - start.y;
+            if (Math.hypot(dx, dy) > 10) {
+              suppressClickAfterScrollRef.current = true;
+            }
+          }}
           onClick={() => {
+            if (suppressClickAfterScrollRef.current) {
+              suppressClickAfterScrollRef.current = false;
+              return;
+            }
             if (showSettings) {
               setShowSettings(false);
             } else {
@@ -1361,7 +1389,8 @@ export function VerticalReader({
           type="button"
           onClick={() => setShowPageGrid(true)}
           aria-label="Mở lưới chọn nhanh trang"
-          className="fixed bottom-4 right-4 z-20 rounded-full border border-white/10 bg-black/70 px-3 py-1 text-[11px] font-bold tabular-nums text-zinc-200 backdrop-blur-md transition hover:bg-black/90 cursor-pointer safe-bottom"
+          style={{ bottom: "max(1rem, calc(env(safe-area-inset-bottom) + 0.5rem))" }}
+          className="fixed right-4 z-20 rounded-full border border-white/10 bg-black/75 px-3 py-1.5 text-[11px] font-bold tabular-nums text-zinc-200 backdrop-blur-md transition hover:bg-black/90 active:scale-95 cursor-pointer"
         >
           {currentPage + 1}/{pages.length}
         </button>
@@ -1372,7 +1401,8 @@ export function VerticalReader({
         <button
           type="button"
           onClick={() => setAutoScrolling(false)}
-          className="fixed bottom-4 left-4 z-20 flex items-center gap-1.5 rounded-full border border-rose-500/40 bg-rose-600/90 px-3.5 py-1.5 text-xs font-semibold text-white shadow-lg backdrop-blur-md cursor-pointer safe-bottom"
+          style={{ bottom: "max(1rem, calc(env(safe-area-inset-bottom) + 0.5rem))" }}
+          className="fixed left-4 z-20 flex items-center gap-1.5 rounded-full border border-rose-500/40 bg-rose-600/90 px-3.5 py-2 text-xs font-semibold text-white shadow-lg backdrop-blur-md active:scale-95 cursor-pointer"
         >
           <Pause className="h-3.5 w-3.5" aria-hidden="true" />
           <span>Dừng cuộn ({prefs.autoScrollSpeed}x)</span>
@@ -1381,7 +1411,10 @@ export function VerticalReader({
 
       {/* Transient Toast Pill */}
       {toastText && (
-        <div className="pointer-events-none fixed top-20 inset-x-0 z-50 flex justify-center px-4">
+        <div
+          style={{ top: "max(4.75rem, calc(env(safe-area-inset-top) + 3.5rem))" }}
+          className="pointer-events-none fixed inset-x-0 z-50 flex justify-center px-4"
+        >
           <div className="rounded-full border border-zinc-700/80 bg-zinc-900/95 px-4 py-1.5 text-xs font-medium text-zinc-100 shadow-xl backdrop-blur-md">
             {toastText}
           </div>
@@ -1392,12 +1425,15 @@ export function VerticalReader({
       {showEndOverlay && (
         <div
           onClick={() => setShowEndOverlay(false)}
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm"
+          className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/75 p-0 sm:p-4 backdrop-blur-sm"
         >
           <div
             onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-sm rounded-3xl border border-zinc-800 bg-[#121217] p-5 text-center space-y-4 shadow-2xl"
+            className="w-full sm:max-w-sm rounded-t-3xl sm:rounded-3xl border border-zinc-800 bg-[#121217] p-5 safe-bottom text-center space-y-4 shadow-2xl"
           >
+            <div className="flex justify-center sm:hidden" aria-hidden="true">
+              <span className="h-1 w-10 rounded-full bg-zinc-700" />
+            </div>
             <div>
               <p className="text-xs font-semibold uppercase tracking-wider text-zinc-500">
                 Hoàn thành {chapter.name}
@@ -1642,12 +1678,15 @@ export function VerticalReader({
       {showNutConfirm && (
         <div
           onClick={() => setShowNutConfirm(false)}
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4 backdrop-blur-sm"
+          className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/80 p-0 sm:p-4 backdrop-blur-sm"
         >
           <div
             onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-sm rounded-3xl border border-white/15 bg-[#121217] p-5 space-y-4 shadow-2xl"
+            className="w-full sm:max-w-sm rounded-t-3xl sm:rounded-3xl border border-white/15 bg-[#121217] p-5 safe-bottom space-y-4 shadow-2xl"
           >
+            <div className="flex justify-center sm:hidden" aria-hidden="true">
+              <span className="h-1 w-10 rounded-full bg-zinc-700" />
+            </div>
             {quotaSnap.isNNN ? (
               <>
                 <div className="flex items-start justify-between gap-2">
@@ -1668,7 +1707,7 @@ export function VerticalReader({
                     type="button"
                     onClick={() => setShowNutConfirm(false)}
                     aria-label="Đóng"
-                    className="flex h-8 w-8 items-center justify-center rounded-full bg-zinc-800 text-zinc-300 hover:text-white cursor-pointer"
+                    className="flex h-10 w-10 items-center justify-center rounded-full bg-zinc-800 text-zinc-300 hover:text-white active:scale-95 cursor-pointer"
                   >
                     <X className="h-4 w-4" aria-hidden="true" />
                   </button>
@@ -1710,7 +1749,7 @@ export function VerticalReader({
                     type="button"
                     onClick={() => setShowNutConfirm(false)}
                     aria-label="Đóng"
-                    className="flex h-8 w-8 items-center justify-center rounded-full bg-zinc-800 text-zinc-300 hover:text-white cursor-pointer"
+                    className="flex h-10 w-10 items-center justify-center rounded-full bg-zinc-800 text-zinc-300 hover:text-white active:scale-95 cursor-pointer"
                   >
                     <X className="h-4 w-4" aria-hidden="true" />
                   </button>
@@ -1785,13 +1824,151 @@ export function VerticalReader({
 
       {/* Bottom Floating Thumb-Zone HUD */}
       <footer
-        className={`fixed bottom-0 inset-x-0 z-30 safe-bottom border-t border-white/10 bg-[#080a0f]/82 backdrop-blur-2xl transition-all duration-200 ${
+        className={`fixed bottom-0 inset-x-0 z-30 safe-bottom border-t border-white/10 bg-[#080a0f]/88 backdrop-blur-2xl transition-all duration-200 ${
           showHud && !anyModalOpen
             ? "translate-y-0 opacity-100"
             : "translate-y-full opacity-0 pointer-events-none"
         }`}
       >
-        <div className="mx-auto flex max-w-4xl items-center gap-1.5 sm:gap-2 px-2.5 sm:px-4 pt-2.5 pb-1">
+        {/* Mobile 2-Tier Thumb-Zone HUD (< sm) */}
+        <div className="flex flex-col sm:hidden px-3 pt-2.5 pb-1 gap-2">
+          <div className="flex items-center gap-2.5">
+            <input
+              type="range"
+              min={0}
+              max={Math.max(0, pages.length - 1)}
+              value={currentPage}
+              onChange={(e) => jumpToPage(Number(e.target.value))}
+              aria-label="Thanh trượt chuyển trang"
+              className="kr-scrubber flex-1"
+            />
+            <button
+              type="button"
+              onClick={() => setShowPageGrid(true)}
+              aria-label="Mở lưới chọn nhanh trang"
+              className="flex h-9 shrink-0 items-center gap-1.5 rounded-xl border border-white/10 bg-zinc-900 px-3 text-xs font-bold tabular-nums text-zinc-100 active:scale-95 cursor-pointer"
+            >
+              <Grid2x2 className="h-3.5 w-3.5 text-[#ff79c6]" aria-hidden="true" />
+              <span>
+                {pages.length > 0 ? `${currentPage + 1}/${pages.length}` : "0/0"}
+              </span>
+            </button>
+          </div>
+
+          <div className="grid grid-cols-6 gap-1.5">
+            {prevChapter ? (
+              <Link
+                href={`/read/${encodeURIComponent(comic.id)}/${encodeURIComponent(
+                  prevChapter.id
+                )}`}
+                aria-label="Chương trước"
+                className="flex h-11 items-center justify-center rounded-xl border border-zinc-800 bg-zinc-900 text-zinc-200 active:scale-95 transition"
+              >
+                <ChevronLeft className="h-5 w-5" aria-hidden="true" />
+              </Link>
+            ) : (
+              <span className="flex h-11 items-center justify-center rounded-xl border border-zinc-900 bg-zinc-950 text-zinc-700">
+                <ChevronLeft className="h-5 w-5" aria-hidden="true" />
+              </span>
+            )}
+
+            {isPaged ? (
+              <button
+                type="button"
+                onClick={() => setZoomed((z) => !z)}
+                aria-label={zoomed ? "Thu nhỏ trang" : "Phóng to trang"}
+                className={`flex h-11 items-center justify-center rounded-xl border active:scale-95 transition cursor-pointer ${
+                  zoomed
+                    ? "border-rose-500 bg-rose-600/20 text-rose-300"
+                    : "border-zinc-800 bg-zinc-900 text-zinc-200"
+                }`}
+              >
+                {zoomed ? (
+                  <ZoomOut className="h-4.5 w-4.5" aria-hidden="true" />
+                ) : (
+                  <ZoomIn className="h-4.5 w-4.5" aria-hidden="true" />
+                )}
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={() => setAutoScrolling((v) => !v)}
+                aria-label={autoScrolling ? "Dừng tự cuộn" : "Tự động cuộn"}
+                className={`flex h-11 items-center justify-center rounded-xl border active:scale-95 transition cursor-pointer ${
+                  autoScrolling
+                    ? "border-rose-500 bg-rose-600 text-white"
+                    : "border-zinc-800 bg-zinc-900 text-zinc-200"
+                }`}
+              >
+                {autoScrolling ? (
+                  <Pause className="h-4.5 w-4.5" aria-hidden="true" />
+                ) : (
+                  <Play className="h-4.5 w-4.5" aria-hidden="true" />
+                )}
+              </button>
+            )}
+
+            <button
+              type="button"
+              onClick={quickToggleMode}
+              aria-label={isPaged ? "Đổi sang Lướt dọc" : "Đổi sang Bấm từng trang"}
+              className="flex h-11 items-center justify-center rounded-xl border border-zinc-800 bg-zinc-900 text-zinc-200 active:scale-95 transition cursor-pointer"
+            >
+              {isPaged ? (
+                <BookOpen className="h-4.5 w-4.5 text-[#ff79c6]" aria-hidden="true" />
+              ) : (
+                <GalleryVerticalEnd className="h-4.5 w-4.5 text-[#ff79c6]" aria-hidden="true" />
+              )}
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setShowChapters(true)}
+              aria-label="Mở danh sách tập"
+              className="flex h-11 items-center justify-center rounded-xl border border-zinc-800 bg-zinc-900 text-zinc-200 active:scale-95 transition cursor-pointer"
+            >
+              <List className="h-4.5 w-4.5" aria-hidden="true" />
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                const nowFav = toggleFavorite(comic.id);
+                showToast(nowFav ? "Đã thêm vào Yêu thích" : "Đã bỏ Yêu thích", 1600);
+              }}
+              aria-label={isFavorite ? "Bỏ yêu thích" : "Thêm vào yêu thích"}
+              className={`flex h-11 items-center justify-center rounded-xl border active:scale-95 transition cursor-pointer ${
+                isFavorite
+                  ? "border-[#ff79c6]/50 bg-[#ff79c6]/15 text-[#ff79c6]"
+                  : "border-zinc-800 bg-zinc-900 text-zinc-200"
+              }`}
+            >
+              <Heart
+                className={`h-4.5 w-4.5 ${isFavorite ? "fill-current" : ""}`}
+                aria-hidden="true"
+              />
+            </button>
+
+            {nextChapter ? (
+              <Link
+                href={`/read/${encodeURIComponent(comic.id)}/${encodeURIComponent(
+                  nextChapter.id
+                )}`}
+                aria-label="Chương sau"
+                className="flex h-11 items-center justify-center rounded-xl border border-zinc-800 bg-zinc-900 text-zinc-200 active:scale-95 transition"
+              >
+                <ChevronRight className="h-5 w-5" aria-hidden="true" />
+              </Link>
+            ) : (
+              <span className="flex h-11 items-center justify-center rounded-xl border border-zinc-900 bg-zinc-950 text-zinc-700">
+                <ChevronRight className="h-5 w-5" aria-hidden="true" />
+              </span>
+            )}
+          </div>
+        </div>
+
+        {/* Desktop Single-Row HUD (>= sm) */}
+        <div className="hidden sm:flex mx-auto max-w-4xl items-center gap-2 px-4 pt-2.5 pb-1">
           {prevChapter ? (
             <Link
               href={`/read/${encodeURIComponent(comic.id)}/${encodeURIComponent(
@@ -1848,7 +2025,7 @@ export function VerticalReader({
               value={currentPage}
               onChange={(e) => jumpToPage(Number(e.target.value))}
               aria-label="Thanh trượt chuyển trang"
-              className="h-2 w-full accent-rose-500 cursor-pointer"
+              className="kr-scrubber w-full"
             />
             <button
               type="button"
@@ -1870,7 +2047,7 @@ export function VerticalReader({
                 type="button"
                 onClick={() => setZoomed((z) => !z)}
                 aria-label={zoomed ? "Thu nhỏ trang" : "Phóng to trang"}
-                className={`hidden sm:flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border active:scale-95 transition cursor-pointer ${
+                className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border active:scale-95 transition cursor-pointer ${
                   zoomed
                     ? "border-rose-500 bg-rose-600/20 text-rose-300"
                     : "border-zinc-800 bg-zinc-900 text-zinc-200"
@@ -1908,7 +2085,7 @@ export function VerticalReader({
             onClick={() => setShowChapters(true)}
             aria-label="Mở danh sách tập"
             title="Chọn tập"
-            className="hidden sm:flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-zinc-800 bg-zinc-900 text-zinc-200 active:scale-95 transition cursor-pointer"
+            className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-zinc-800 bg-zinc-900 text-zinc-200 active:scale-95 transition cursor-pointer"
           >
             <List className="h-4.5 w-4.5" aria-hidden="true" />
           </button>

@@ -72,8 +72,8 @@ export const MimiComicCard = memo(function MimiComicCard({
         )}
         <div className="pointer-events-none absolute inset-x-0 bottom-0 h-20 bg-gradient-to-t from-black/90 via-black/35 to-transparent" />
 
-        {/* Bookmark + Album controls */}
-        <div className="absolute left-2 top-2 flex items-center gap-1">
+        {/* Bookmark + Desktop Hover Album/Pack controls */}
+        <div className="absolute left-1.5 top-1.5 sm:left-2 sm:top-2 flex items-center gap-1">
           <button
             type="button"
             onClick={(e) => {
@@ -82,13 +82,13 @@ export const MimiComicCard = memo(function MimiComicCard({
               toggleFavorite(comic.id);
             }}
             aria-label={isFavorite ? `Bỏ lưu ${comic.title}` : `Lưu ${comic.title}`}
-            className={`flex h-8 w-8 items-center justify-center rounded-full backdrop-blur-md transition cursor-pointer ${
+            className={`flex h-9 w-9 sm:h-8 sm:w-8 items-center justify-center rounded-full backdrop-blur-md transition active:scale-90 cursor-pointer ${
               isFavorite
                 ? "bg-[#ff79c6] text-zinc-950 shadow-md"
                 : "bg-black/65 text-zinc-200 hover:bg-black/85 hover:text-[#ff79c6]"
             }`}
           >
-            <Heart className={`h-3.5 w-3.5 ${isFavorite ? "fill-current" : ""}`} aria-hidden="true" />
+            <Heart className={`h-4 w-4 sm:h-3.5 sm:w-3.5 ${isFavorite ? "fill-current" : ""}`} aria-hidden="true" />
           </button>
           {onOpenAlbumPicker && (
             <button
@@ -100,7 +100,7 @@ export const MimiComicCard = memo(function MimiComicCard({
               }}
               aria-label={`Thêm ${comic.title} vào Album`}
               title="Thêm vào Album"
-              className="flex h-8 w-8 items-center justify-center rounded-full bg-black/65 text-zinc-200 backdrop-blur-md opacity-90 sm:opacity-0 sm:group-hover:opacity-100 hover:bg-black/90 hover:text-[#ff79c6] transition cursor-pointer"
+              className="hidden sm:flex h-8 w-8 items-center justify-center rounded-full bg-black/65 text-zinc-200 backdrop-blur-md opacity-0 group-hover:opacity-100 hover:bg-black/90 hover:text-[#ff79c6] transition cursor-pointer"
             >
               <FolderPlus className="h-3.5 w-3.5" aria-hidden="true" />
             </button>
@@ -115,15 +115,49 @@ export const MimiComicCard = memo(function MimiComicCard({
               }}
               aria-label={`Xem thử & thêm ${comic.title} vào Pack`}
               title="Xem thử & thêm vào Pack đọc"
-              className="flex h-8 w-8 items-center justify-center rounded-full bg-black/65 text-zinc-200 backdrop-blur-md opacity-90 sm:opacity-0 sm:group-hover:opacity-100 hover:bg-black/90 hover:text-[#ff79c6] transition cursor-pointer"
+              className="hidden sm:flex h-8 w-8 items-center justify-center rounded-full bg-black/65 text-zinc-200 backdrop-blur-md opacity-0 group-hover:opacity-100 hover:bg-black/90 hover:text-[#ff79c6] transition cursor-pointer"
             >
               <Layers className="h-3.5 w-3.5" aria-hidden="true" />
             </button>
           )}
         </div>
 
+        {/* Mobile bottom-left Album / Pack quick actions (avoids top badge collision on 414px 2-col cards) */}
+        {(onOpenAlbumPicker || onOpenPackPicker) && (
+          <div className="sm:hidden absolute left-1.5 bottom-2 flex items-center gap-1">
+            {onOpenPackPicker && (
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.preventDefault();
+                  e.stopPropagation();
+                  onOpenPackPicker(comic);
+                }}
+                aria-label={`Xem thử & thêm ${comic.title} vào Pack`}
+                className="flex h-8 w-8 items-center justify-center rounded-full bg-black/75 text-zinc-100 border border-white/10 backdrop-blur-md active:scale-90 transition cursor-pointer"
+              >
+                <Layers className="h-3.5 w-3.5" aria-hidden="true" />
+              </button>
+            )}
+            {onOpenAlbumPicker && (
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.preventDefault();
+                  e.stopPropagation();
+                  onOpenAlbumPicker(comic);
+                }}
+                aria-label={`Thêm ${comic.title} vào Album`}
+                className="flex h-8 w-8 items-center justify-center rounded-full bg-black/75 text-zinc-100 border border-white/10 backdrop-blur-md active:scale-90 transition cursor-pointer"
+              >
+                <FolderPlus className="h-3.5 w-3.5" aria-hidden="true" />
+              </button>
+            )}
+          </div>
+        )}
+
         {/* Oneshot / Chapter count badge */}
-        <span className="absolute right-2 top-2 rounded-md bg-black/75 px-2 py-0.5 text-[10px] font-bold tracking-wide text-zinc-100 border border-white/10 backdrop-blur-sm">
+        <span className="absolute right-1.5 top-1.5 sm:right-2 sm:top-2 rounded-md bg-black/75 px-2 py-0.5 text-[10px] font-bold tracking-wide text-zinc-100 border border-white/10 backdrop-blur-sm">
           {comic.isOneshot ? "Oneshot" : `${comic.chapterCount} chap`}
         </span>
 
@@ -140,9 +174,9 @@ export const MimiComicCard = memo(function MimiComicCard({
             }}
             aria-label={`Đọc tiếp ${comic.title}`}
             title={`Đọc tiếp ${progress.chapterName} (${pct}%)`}
-            className="absolute right-2 bottom-2.5 flex h-8 w-8 items-center justify-center rounded-full bg-[#ff79c6] text-zinc-950 shadow-lg transition hover:scale-110 active:scale-95 cursor-pointer"
+            className="absolute right-1.5 bottom-2 sm:right-2 sm:bottom-2.5 flex h-9 w-9 sm:h-8 sm:w-8 items-center justify-center rounded-full bg-[#ff79c6] text-zinc-950 shadow-lg transition hover:scale-110 active:scale-90 cursor-pointer"
           >
-            <Play className="h-3.5 w-3.5 fill-current translate-x-0.5" aria-hidden="true" />
+            <Play className="h-4 w-4 sm:h-3.5 sm:w-3.5 fill-current translate-x-0.5" aria-hidden="true" />
           </button>
         )}
 
@@ -153,7 +187,7 @@ export const MimiComicCard = memo(function MimiComicCard({
         )}
       </div>
 
-      <div className="flex flex-1 flex-col justify-between p-2.5 space-y-2">
+      <div className="flex flex-1 flex-col justify-between p-2 sm:p-2.5 space-y-1.5 sm:space-y-2">
         <div className="space-y-1.5">
           {/* Genre/Tag pills row like MimiHentai */}
           {(parodies.length > 0 || visibleTags.length > 0 || chars.length > 0) && (

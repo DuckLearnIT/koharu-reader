@@ -72,7 +72,10 @@ export function ChapterDrawer({
         aria-label="Chọn tập truyện"
         className="flex max-h-[82dvh] w-full max-w-xl flex-col rounded-t-3xl sm:rounded-3xl border border-white/10 bg-[#0d0f16]/95 backdrop-blur-2xl shadow-2xl safe-bottom overflow-hidden"
       >
-        <div className="flex items-center justify-between border-b border-zinc-800/80 px-5 py-4">
+        <div className="flex justify-center pt-2.5 sm:hidden" aria-hidden="true">
+          <span className="h-1 w-10 rounded-full bg-zinc-700" />
+        </div>
+        <div className="flex items-center justify-between border-b border-zinc-800/80 px-4 sm:px-5 py-3.5 sm:py-4">
           <div className="min-w-0">
             <p className="truncate text-xs text-zinc-400">{comic.title}</p>
             <h2 className="text-sm font-bold text-white">
@@ -255,7 +258,10 @@ export function PageGridDrawer({
         aria-label="Chọn nhanh trang"
         className="flex max-h-[82dvh] w-full max-w-2xl flex-col rounded-t-3xl sm:rounded-3xl border border-white/10 bg-[#0d0f16]/95 backdrop-blur-2xl shadow-2xl safe-bottom overflow-hidden"
       >
-        <div className="flex items-center justify-between border-b border-zinc-800/80 px-5 py-4">
+        <div className="flex justify-center pt-2.5 sm:hidden" aria-hidden="true">
+          <span className="h-1 w-10 rounded-full bg-zinc-700" />
+        </div>
+        <div className="flex items-center justify-between border-b border-zinc-800/80 px-4 sm:px-5 py-3.5 sm:py-4">
           <h2 className="text-sm font-bold text-white">
             Chọn nhanh trang (<span className="font-mono tabular-nums">{currentPage + 1}/{pages.length}</span>)
           </h2>
@@ -360,8 +366,11 @@ export function SettingsSheet({ prefs, onChange, onClose }: SettingsSheetProps) 
         role="dialog"
         aria-modal="true"
         aria-label="Cài đặt đọc truyện"
-        className="w-full max-w-xl max-h-[85dvh] overflow-y-auto safe-bottom rounded-t-3xl sm:rounded-3xl border border-zinc-800 bg-[#121217]/98 p-5 shadow-2xl"
+        className="w-full max-w-xl max-h-[85dvh] overflow-y-auto safe-bottom rounded-t-3xl sm:rounded-3xl border border-zinc-800 bg-[#121217]/98 px-4 sm:px-5 pb-5 pt-3 sm:pt-5 shadow-2xl"
       >
+        <div className="flex justify-center pb-2 sm:hidden" aria-hidden="true">
+          <span className="h-1 w-10 rounded-full bg-zinc-700" />
+        </div>
         <div className="space-y-5">
           <div className="flex items-center justify-between">
             <h2 className="text-sm font-bold text-white">Cài đặt đọc truyện</h2>
@@ -369,7 +378,7 @@ export function SettingsSheet({ prefs, onChange, onClose }: SettingsSheetProps) 
               type="button"
               onClick={onClose}
               aria-label="Đóng cài đặt"
-              className="flex h-9 w-9 items-center justify-center rounded-xl bg-zinc-800 text-zinc-300 hover:text-white cursor-pointer"
+              className="flex h-10 w-10 items-center justify-center rounded-xl bg-zinc-800 text-zinc-300 hover:text-white active:scale-95 cursor-pointer"
             >
               <X className="h-4 w-4" aria-hidden="true" />
             </button>
