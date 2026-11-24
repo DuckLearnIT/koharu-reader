@@ -8,6 +8,7 @@ import {
   ArrowUpDown,
   Bookmark,
   BookOpen,
+  Check,
   CheckCheck,
   CheckCircle2,
   Circle,
@@ -94,6 +95,7 @@ export function ComicDetailClient({ comic, allComics = [] }: ComicDetailClientPr
   const [showAlbumModal, setShowAlbumModal] = useState(false);
   const [showPackModal, setShowPackModal] = useState(false);
   const [showSettingsModal, setShowSettingsModal] = useState(false);
+  const [showAllTags, setShowAllTags] = useState(false);
 
   const packItems = useSyncExternalStore(
     subscribePackQuota,
@@ -300,57 +302,76 @@ export function ComicDetailClient({ comic, allComics = [] }: ComicDetailClientPr
             </div>
           )}
 
-          <div className="relative flex flex-col sm:flex-row gap-5">
-            <div className="mx-auto sm:mx-0 aspect-[3/4] w-40 sm:w-48 shrink-0 overflow-hidden rounded-xl border border-white/15 bg-zinc-900 shadow-2xl">
-              {comic.coverUrl ? (
-                <img
-                  src={withThumbWidth(comic.coverUrl, 640)}
-                  alt={displayTitle}
-                  loading="eager"
-                  fetchPriority="high"
-                  decoding="async"
-                  referrerPolicy="no-referrer"
-                  onError={(e) => handleCdnImageError(e, comic.coverUrl, 640)}
-                  className="h-full w-full object-cover"
-                />
-              ) : (
-                <div className="flex h-full w-full items-center justify-center text-zinc-700">
-                  <BookOpen className="h-10 w-10" aria-hidden="true" />
-                </div>
-              )}
-            </div>
+          <div className="relative space-y-4 sm:space-y-0 sm:grid sm:grid-cols-[12rem_minmax(0,1fr)] sm:gap-x-6 sm:gap-y-4">
+            <div className="flex flex-row items-start gap-3.5 sm:contents">
+              <div className="aspect-[3/4] w-28 sm:w-48 sm:row-span-2 shrink-0 overflow-hidden rounded-xl border border-white/15 bg-zinc-900 shadow-2xl">
+                {comic.coverUrl ? (
+                  <img
+                    src={withThumbWidth(comic.coverUrl, 640)}
+                    alt={displayTitle}
+                    loading="eager"
+                    fetchPriority="high"
+                    decoding="async"
+                    referrerPolicy="no-referrer"
+                    onError={(e) => handleCdnImageError(e, comic.coverUrl, 640)}
+                    className="h-full w-full object-cover"
+                  />
+                ) : (
+                  <div className="flex h-full w-full items-center justify-center text-zinc-700">
+                    <BookOpen className="h-10 w-10" aria-hidden="true" />
+                  </div>
+                )}
+              </div>
 
-            <div className="flex flex-1 flex-col justify-between min-w-0 space-y-4">
-              <div className="space-y-2.5">
+              <div className="min-w-0 flex-1 space-y-2 sm:col-start-2">
                 <div className="flex flex-wrap items-center gap-2">
-                  <span className="rounded-full bg-[#ff79c6]/20 border border-[#ff79c6]/40 px-2.5 py-0.5 text-xs font-bold text-[#ff79c6]">
+                  <span className="rounded-full bg-[#ff79c6]/20 border border-[#ff79c6]/40 px-2.5 py-0.5 text-[11px] sm:text-xs font-bold text-[#ff79c6]">
                     {comic.isOneshot ? "Oneshot" : `${comic.chapterCount} Chương`}
                   </span>
                   {comic.chapters.length > 0 && (
-                    <span className="text-xs font-mono text-zinc-300">
+                    <span className="text-[11px] sm:text-xs font-mono text-zinc-300">
                       Đã đọc {readCount}/{comic.chapters.length} ({totalPct}%)
                     </span>
                   )}
                 </div>
 
-                <h2 className="text-xl sm:text-2xl font-black leading-snug text-white">
+                <h2 className="text-lg sm:text-2xl font-black leading-snug text-white">
                   {displayTitle}
                 </h2>
 
                 {isRenamed && (
-                  <p className="text-[11px] font-mono text-zinc-400 break-words">
+                  <p className="text-[11px] font-mono text-zinc-400 break-words line-clamp-2">
                     Tên gốc: {comic.title}
                   </p>
                 )}
 
+                {comic.chapters.length > 0 && totalPct > 0 && (
+                  <div className="h-1 w-full max-w-xs overflow-hidden rounded-full bg-white/10">
+                    <div
+                      className="h-full rounded-full bg-[#ff79c6]"
+                      style={{ width: `${totalPct}%` }}
+                    />
+                  </div>
+                )}
+
                 {cMeta.summary && (
-                  <p className="text-xs sm:text-sm text-zinc-300 leading-relaxed">
+                  <p className="hidden sm:block text-xs sm:text-sm text-zinc-300 leading-relaxed">
                     {cMeta.summary}
                   </p>
                 )}
+              </div>
+            </div>
 
-                {/* Parody / Characters / Tags with library counts */}
-                <div className="space-y-2 pt-1 text-xs">
+            <div className="min-w-0 space-y-3.5 sm:col-start-2">
+              {cMeta.summary && (
+                <p className="sm:hidden text-xs text-zinc-300 leading-relaxed line-clamp-3">
+                  {cMeta.summary}
+                </p>
+              )}
+
+              {/* Parody / Characters / Collapsible Tags */}
+              {(parodies.length > 0 || cMeta.characters.length > 0 || cMeta.tags.length > 0) && (
+                <div className="space-y-2 text-xs">
                   {parodies.length > 0 && (
                     <div className="flex flex-wrap items-center gap-1.5">
                       <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-zinc-400 mr-1">
@@ -401,7 +422,7 @@ export function ComicDetailClient({ comic, allComics = [] }: ComicDetailClientPr
                         <Tag className="h-3.5 w-3.5 text-[#ff79c6]" aria-hidden="true" />
                         Thể loại:
                       </span>
-                      {cMeta.tags.map((t) => {
+                      {(showAllTags ? cMeta.tags : cMeta.tags.slice(0, 8)).map((t) => {
                         const cnt = facetCounts.tagCounts[t.toLowerCase()];
                         return (
                           <Link
@@ -416,10 +437,19 @@ export function ComicDetailClient({ comic, allComics = [] }: ComicDetailClientPr
                           </Link>
                         );
                       })}
+                      {cMeta.tags.length > 8 && (
+                        <button
+                          type="button"
+                          onClick={() => setShowAllTags((v) => !v)}
+                          className="inline-flex items-center rounded-lg border border-white/10 bg-zinc-900 px-2 py-0.5 text-[11px] font-bold text-[#ff79c6] hover:border-[#ff79c6]/40 cursor-pointer"
+                        >
+                          {showAllTags ? "Thu gọn" : `+${cMeta.tags.length - 8} tag`}
+                        </button>
+                      )}
                     </div>
                   )}
                 </div>
-              </div>
+              )}
 
               {/* Action Buttons Row (Bắt đầu đọc + Lưu + Album + Chế độ đọc + AI Tag) */}
               <div className="space-y-3 pt-1">
@@ -636,7 +666,7 @@ export function ComicDetailClient({ comic, allComics = [] }: ComicDetailClientPr
                 return (
                   <div
                     key={ch.id}
-                    className={`flex min-h-[52px] items-center justify-between gap-2 pr-2 ${
+                    className={`relative flex min-h-[52px] items-center justify-between gap-2 pr-2 ${
                       isCurrent ? "bg-[#ff79c6]/10" : ""
                     }`}
                   >
@@ -689,10 +719,17 @@ export function ComicDetailClient({ comic, allComics = [] }: ComicDetailClientPr
                           : "border-white/10 bg-zinc-900 text-zinc-300 hover:border-[#ff79c6]/50 hover:text-[#ff79c6] cursor-pointer"
                       }`}
                     >
-                      <Plus className="h-3 w-3" aria-hidden="true" />
-                      <span>
-                        {packChapterKeys.has(`${comic.id}::${ch.id}`) ? "Pack" : "Pack"}
-                      </span>
+                      {packChapterKeys.has(`${comic.id}::${ch.id}`) ? (
+                        <>
+                          <Check className="h-3 w-3" aria-hidden="true" />
+                          <span>Đã thêm</span>
+                        </>
+                      ) : (
+                        <>
+                          <Plus className="h-3 w-3" aria-hidden="true" />
+                          <span>Pack</span>
+                        </>
+                      )}
                     </button>
 
                     <button
@@ -710,6 +747,19 @@ export function ComicDetailClient({ comic, allComics = [] }: ComicDetailClientPr
                         <Circle className="h-4 w-4 text-zinc-600" aria-hidden="true" />
                       )}
                     </button>
+                    {isCurrent && progress && progress.totalPages > 0 && (
+                      <div className="pointer-events-none absolute inset-x-0 bottom-0 h-0.5 bg-white/10">
+                        <div
+                          className="h-full bg-[#ff79c6]"
+                          style={{
+                            width: `${Math.min(
+                              100,
+                              Math.round(((progress.pageIndex + 1) / progress.totalPages) * 100)
+                            )}%`,
+                          }}
+                        />
+                      </div>
+                    )}
                   </div>
                 );
               })}
@@ -724,7 +774,7 @@ export function ComicDetailClient({ comic, allComics = [] }: ComicDetailClientPr
               <Sparkles className="h-4.5 w-4.5 text-[#ff79c6]" aria-hidden="true" />
               <span>Có thể bạn cũng thích</span>
             </h3>
-            <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-5 gap-3.5">
+            <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-5 gap-2.5 sm:gap-3.5">
               {relatedComics.map(({ comic: rc, m }) => (
                 <MimiComicCard
                   key={rc.id}

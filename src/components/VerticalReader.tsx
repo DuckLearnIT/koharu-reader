@@ -16,6 +16,7 @@ import {
   ArrowLeft,
   ArrowUpToLine,
   BookOpen,
+  Bookmark,
   Check,
   ChevronDown,
   ChevronLeft,
@@ -42,17 +43,21 @@ import {
   DEFAULT_PREFS,
   EMPTY_COMIC_META,
   EMPTY_FAVORITES,
+  EMPTY_PAGE_BOOKMARKS,
   EMPTY_READ_CHAPS,
   loadAllComicMeta,
   loadAllProgress,
   loadFavorites,
+  loadPageBookmarks,
   loadReadChapters,
   loadReaderPrefs,
+  makeChapterKey,
   resolveComicTitle,
   saveReaderPrefs,
   saveReadingProgress,
   subscribeStorage,
   toggleFavorite,
+  togglePageBookmark,
   type ReaderPrefs,
 } from "@/lib/reading-storage";
 import {
@@ -89,6 +94,7 @@ const SettingsSheet = dynamic(
 const MAX_DECODED_CACHE = 16;
 const MAX_PRELOAD_CONCURRENCY = 3;
 const MAX_AUTO_RETRIES = 2;
+const EMPTY_NUM_ARR: number[] = [];
 
 interface ReaderPageItemProps {
   page: ComicPage;
@@ -99,6 +105,7 @@ interface ReaderPageItemProps {
   retryCount: number;
   useProxy: boolean;
   hasFailed: boolean;
+  contrast?: number;
   setPageRef: (idx: number, el: HTMLDivElement | null) => void;
   onMarkLoaded: (idx: number) => void;
   onImageError: (idx: number) => void;
@@ -114,6 +121,7 @@ const ReaderPageItem = memo(function ReaderPageItem({
   retryCount,
   useProxy,
   hasFailed,
+  contrast = 100,
   setPageRef,
   onMarkLoaded,
   onImageError,
@@ -179,6 +187,7 @@ const ReaderPageItem = memo(function ReaderPageItem({
           referrerPolicy="no-referrer"
           onLoad={() => onMarkLoaded(idx)}
           onError={() => onImageError(idx)}
+          style={contrast !== 100 ? { filter: `contrast(${contrast}%)` } : undefined}
           className="block w-full h-auto"
         />
       )}
@@ -217,6 +226,7 @@ export function VerticalReader({
   const [autoScrolling, setAutoScrolling] = useState(false);
   const [zoomed, setZoomed] = useState(false);
   const [isFullscreen, setIsFullscreen] = useState(false);
+  const [isScrubbing, setIsScrubbing] = useState(false);
   const [toastText, setToastText] = useState<string | null>(null);
 
   const prefs = useSyncExternalStore(
@@ -238,6 +248,11 @@ export function VerticalReader({
     subscribeStorage,
     loadAllComicMeta,
     () => EMPTY_COMIC_META
+  );
+  const pageBookmarksMap = useSyncExternalStore(
+    subscribeStorage,
+    loadPageBookmarks,
+    () => EMPTY_PAGE_BOOKMARKS
   );
   const packItems = useSyncExternalStore(
     subscribePackQuota,
@@ -296,6 +311,9 @@ export function VerticalReader({
   }, [chapter.id, comic.id, nextPackItem, router]);
 
   const isFavorite = Boolean(favorites[comic.id]);
+  const chapterKey = makeChapterKey(comic.id, chapter.id);
+  const bookmarkedPages = pageBookmarksMap[chapterKey] ?? EMPTY_NUM_ARR;
+  const isCurrentPageBookmarked = bookmarkedPages.includes(currentPage);
   const readChapterIds = useMemo(
     () => new Set(readChaptersMap[comic.id] ?? []),
     [readChaptersMap, comic.id]
@@ -640,6 +658,50 @@ export function VerticalReader({
     return () => cancelAnimationFrame(rafId);
   }, [autoScrolling, isPaged, anyModalOpen, prefs.autoScrollSpeed]);
 
+  // Keep Screen Awake via Wake Lock API while reading or auto-scrolling
+  useEffect(() => {
+    const keepAwake = (prefs.keepAwake ?? true) || autoScrolling;
+    if (!keepAwake || typeof navigator === "undefined" || !("wakeLock" in navigator)) {
+      return;
+    }
+    type WakeLockSentinelLike = { release: () => Promise<void> };
+    const nav = navigator as Navigator & {
+      wakeLock?: { request: (type: "screen") => Promise<WakeLockSentinelLike> };
+    };
+    let sentinel: WakeLockSentinelLike | null = null;
+    let cancelled = false;
+
+    async function acquire() {
+      try {
+        const s = await nav.wakeLock?.request("screen");
+        if (cancelled) {
+          await s?.release();
+        } else if (s) {
+          sentinel = s;
+        }
+      } catch {
+        // Ignore on unsupported iOS states / Low Power Mode
+      }
+    }
+
+    function onVisibilityChange() {
+      if (document.visibilityState === "visible") {
+        void acquire();
+      }
+    }
+
+    void acquire();
+    document.addEventListener("visibilitychange", onVisibilityChange);
+    return () => {
+      cancelled = true;
+      document.removeEventListener("visibilitychange", onVisibilityChange);
+      if (sentinel) {
+        void sentinel.release().catch(() => {});
+        sentinel = null;
+      }
+    };
+  }, [autoScrolling, prefs.keepAwake]);
+
   const updatePrefs = useCallback(
     (next: ReaderPrefs) => {
       if (next.readingMode !== "vertical") {
@@ -677,6 +739,17 @@ export function VerticalReader({
     const nextMode = isPaged ? "vertical" : lastPagedModeRef.current;
     updatePrefs({ ...prefs, readingMode: nextMode });
   }, [isPaged, prefs, updatePrefs]);
+
+  const handleToggleCurrentPageBookmark = useCallback(() => {
+    if (pages.length === 0) return;
+    const saved = togglePageBookmark(comic.id, chapter.id, currentPage);
+    showToast(
+      saved
+        ? `Đã đánh dấu trang ${currentPage + 1}`
+        : `Đã bỏ đánh dấu trang ${currentPage + 1}`,
+      1600
+    );
+  }, [chapter.id, comic.id, currentPage, pages.length, showToast]);
 
   const jumpToPage = useCallback(
     (idx: number) => {
@@ -762,6 +835,9 @@ export function VerticalReader({
       } else if (lower === "g") {
         e.preventDefault();
         setShowPageGrid(true);
+      } else if (lower === "b") {
+        e.preventDefault();
+        handleToggleCurrentPageBookmark();
       } else if (lower === "m") {
         e.preventDefault();
         quickToggleMode();
@@ -800,6 +876,7 @@ export function VerticalReader({
   }, [
     anyModalOpen,
     currentPage,
+    handleToggleCurrentPageBookmark,
     isPaged,
     isRtl,
     jumpToPage,
@@ -1072,6 +1149,23 @@ export function VerticalReader({
 
             <button
               type="button"
+              onClick={handleToggleCurrentPageBookmark}
+              aria-label={isCurrentPageBookmarked ? "Bỏ đánh dấu trang" : "Đánh dấu trang này"}
+              title={isCurrentPageBookmarked ? "Bỏ đánh dấu trang (B)" : "Đánh dấu trang này (B)"}
+              className={`hidden sm:flex h-10 w-10 items-center justify-center rounded-xl transition active:scale-95 cursor-pointer ${
+                isCurrentPageBookmarked
+                  ? "bg-[#ff79c6]/20 text-[#ff79c6]"
+                  : "text-zinc-300 hover:bg-zinc-800/80"
+              }`}
+            >
+              <Bookmark
+                className={`h-4.5 w-4.5 ${isCurrentPageBookmarked ? "fill-current" : ""}`}
+                aria-hidden="true"
+              />
+            </button>
+
+            <button
+              type="button"
               onClick={() => {
                 const nowFav = toggleFavorite(comic.id);
                 showToast(nowFav ? "Đã thêm vào Yêu thích" : "Đã bỏ Yêu thích", 1600);
@@ -1178,6 +1272,11 @@ export function VerticalReader({
                   referrerPolicy="no-referrer"
                   onLoad={() => markPageLoaded(currentPage)}
                   onError={() => handleImageError(currentPage)}
+                  style={
+                    (prefs.contrast ?? 100) !== 100
+                      ? { filter: `contrast(${prefs.contrast ?? 100}%)` }
+                      : undefined
+                  }
                   className={`transition-transform duration-200 ${
                     zoomed
                       ? "w-[175%] max-w-none cursor-zoom-out"
@@ -1186,6 +1285,16 @@ export function VerticalReader({
                         : "w-full max-w-3xl h-auto"
                   }`}
                 />
+              )}
+
+              {/* Zoom active exit cue pill */}
+              {zoomed && (
+                <div
+                  style={{ top: "max(4.5rem, calc(env(safe-area-inset-top) + 3.25rem))" }}
+                  className="pointer-events-none fixed left-1/2 z-20 -translate-x-1/2 rounded-full border border-white/15 bg-black/75 px-3 py-1 text-[11px] font-semibold text-zinc-200 backdrop-blur-md"
+                >
+                  1.75× · Chạm để thu nhỏ
+                </div>
               )}
 
               {/* Subtle desktop/HUD edge navigation cues */}
@@ -1207,7 +1316,7 @@ export function VerticalReader({
                     nextChapter.id
                   )}`}
                   onClick={(e) => e.stopPropagation()}
-                  className={`fixed z-20 flex items-center gap-2 rounded-full bg-rose-600/95 px-4 py-2.5 text-xs font-bold text-white shadow-xl shadow-rose-950/60 backdrop-blur-md active:scale-95 transition ${
+                  className={`fixed z-20 flex items-center gap-2 rounded-full bg-[#ff79c6] px-4 py-2.5 text-xs font-black text-zinc-950 shadow-xl shadow-[#ff79c6]/25 backdrop-blur-md active:scale-95 transition ${
                     showHud
                       ? "bottom-32 sm:bottom-22"
                       : "bottom-[max(1.25rem,calc(env(safe-area-inset-bottom)+0.75rem))]"
@@ -1244,16 +1353,33 @@ export function VerticalReader({
               suppressClickAfterScrollRef.current = true;
             }
           }}
-          onClick={() => {
+          onClick={(e) => {
             if (suppressClickAfterScrollRef.current) {
               suppressClickAfterScrollRef.current = false;
               return;
             }
             if (showSettings) {
               setShowSettings(false);
-            } else {
-              setShowHud((s) => !s);
+              return;
             }
+            if (prefs.tapToScroll) {
+              const yRatio = e.clientY / Math.max(1, window.innerHeight);
+              if (yRatio > 0.7) {
+                window.scrollBy({
+                  top: Math.round(window.innerHeight * 0.78),
+                  behavior: "smooth",
+                });
+                return;
+              }
+              if (yRatio < 0.22) {
+                window.scrollBy({
+                  top: -Math.round(window.innerHeight * 0.78),
+                  behavior: "smooth",
+                });
+                return;
+              }
+            }
+            setShowHud((s) => !s);
           }}
           className={`mx-auto min-h-screen cursor-pointer select-none ${widthClass}`}
         >
@@ -1286,6 +1412,7 @@ export function VerticalReader({
                     retryCount={errorMap[idx] ?? 0}
                     useProxy={Boolean(proxyFallbackMap[idx])}
                     hasFailed={Boolean(failedMap[idx])}
+                    contrast={prefs.contrast ?? 100}
                     setPageRef={setPageRef}
                     onMarkLoaded={markPageLoaded}
                     onImageError={handleImageError}
@@ -1325,10 +1452,10 @@ export function VerticalReader({
                 href={`/read/${encodeURIComponent(comic.id)}/${encodeURIComponent(
                   nextChapter.id
                 )}`}
-                className={`flex h-13 w-full items-center justify-center gap-2 rounded-2xl px-5 text-sm font-bold active:scale-[0.98] transition ${
+                className={`flex h-13 w-full items-center justify-center gap-2 rounded-2xl px-5 text-sm active:scale-[0.98] transition ${
                   isPackMode
-                    ? "border border-white/15 bg-zinc-900 text-zinc-100 hover:border-[#ff79c6]/40"
-                    : "bg-rose-600 text-white shadow-lg shadow-rose-950/50"
+                    ? "border border-white/15 bg-zinc-900 font-bold text-zinc-100 hover:border-[#ff79c6]/40"
+                    : "bg-[#ff79c6] font-black text-zinc-950 shadow-lg shadow-[#ff79c6]/25 hover:bg-[#ff92d0]"
                 }`}
               >
                 <span className="truncate">Đọc tiếp: {nextChapter.name}</span>
@@ -1396,17 +1523,33 @@ export function VerticalReader({
         </button>
       )}
 
-      {/* Floating Auto-Scroll Pause Pill when HUD hidden */}
+      {/* Floating Interactive Auto-Scroll Controller when HUD hidden */}
       {autoScrolling && !showHud && !isPaged && (
-        <button
-          type="button"
-          onClick={() => setAutoScrolling(false)}
+        <div
           style={{ bottom: "max(1rem, calc(env(safe-area-inset-bottom) + 0.5rem))" }}
-          className="fixed left-4 z-20 flex items-center gap-1.5 rounded-full border border-rose-500/40 bg-rose-600/90 px-3.5 py-2 text-xs font-semibold text-white shadow-lg backdrop-blur-md active:scale-95 cursor-pointer"
+          className="fixed left-4 z-20 flex items-center gap-1 rounded-full border border-[#ff79c6]/40 bg-[#0d0f16]/90 p-1 shadow-xl backdrop-blur-md"
         >
-          <Pause className="h-3.5 w-3.5" aria-hidden="true" />
-          <span>Dừng cuộn ({prefs.autoScrollSpeed}x)</span>
-        </button>
+          <button
+            type="button"
+            onClick={() => setAutoScrolling(false)}
+            className="flex h-8 items-center gap-1.5 rounded-full bg-[#ff79c6] px-3 text-xs font-black text-zinc-950 active:scale-95 transition cursor-pointer"
+          >
+            <Pause className="h-3.5 w-3.5" aria-hidden="true" />
+            <span>Dừng</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              const nextSpeed: 1 | 2 | 3 =
+                prefs.autoScrollSpeed === 1 ? 2 : prefs.autoScrollSpeed === 2 ? 3 : 1;
+              updatePrefs({ ...prefs, autoScrollSpeed: nextSpeed });
+            }}
+            aria-label="Đổi tốc độ tự cuộn"
+            className="flex h-8 items-center rounded-full px-2.5 text-xs font-mono font-bold text-[#ff79c6] hover:bg-white/10 active:scale-95 transition cursor-pointer"
+          >
+            {prefs.autoScrollSpeed}x
+          </button>
+        </div>
       )}
 
       {/* Transient Toast Pill */}
@@ -1461,10 +1604,10 @@ export function VerticalReader({
                 href={`/read/${encodeURIComponent(comic.id)}/${encodeURIComponent(
                   nextChapter.id
                 )}`}
-                className={`flex h-12 w-full items-center justify-center gap-2 rounded-2xl px-4 text-sm font-bold active:scale-95 transition ${
+                className={`flex h-12 w-full items-center justify-center gap-2 rounded-2xl px-4 text-sm active:scale-95 transition ${
                   isPackMode
-                    ? "border border-zinc-700 bg-zinc-900 text-zinc-100"
-                    : "bg-rose-600 text-white shadow-lg shadow-rose-950/50"
+                    ? "border border-zinc-700 bg-zinc-900 font-bold text-zinc-100"
+                    : "bg-[#ff79c6] font-black text-zinc-950 shadow-lg shadow-[#ff79c6]/25 hover:bg-[#ff92d0]"
                 }`}
               >
                 <span className="truncate">Đọc tiếp: {nextChapter.name}</span>
@@ -1540,6 +1683,14 @@ export function VerticalReader({
         <PageGridDrawer
           pages={pages}
           currentPage={currentPage}
+          bookmarkedPages={bookmarkedPages}
+          onToggleBookmark={(idx) => {
+            const saved = togglePageBookmark(comic.id, chapter.id, idx);
+            showToast(
+              saved ? `Đã đánh dấu trang ${idx + 1}` : `Đã bỏ đánh dấu trang ${idx + 1}`,
+              1400
+            );
+          }}
           onSelectPage={jumpToPage}
           onClose={() => setShowPageGrid(false)}
         />
@@ -1822,6 +1973,35 @@ export function VerticalReader({
         </div>
       )}
 
+      {/* Live Scrubber Thumbnail Preview Bubble */}
+      {isScrubbing && showHud && !anyModalOpen && activePage && (
+        <div
+          aria-hidden="true"
+          className="pointer-events-none fixed left-1/2 -translate-x-1/2 bottom-[calc(7.5rem+env(safe-area-inset-bottom))] sm:bottom-20 z-40 flex items-center gap-2.5 rounded-2xl border border-white/15 bg-[#0d0f16]/95 p-2 pr-3.5 shadow-2xl backdrop-blur-xl"
+        >
+          <div className="aspect-[3/4] w-12 shrink-0 overflow-hidden rounded-lg border border-white/10 bg-zinc-900">
+            <img
+              src={withThumbWidth(activePage.url, 260)}
+              alt=""
+              referrerPolicy="no-referrer"
+              onError={(e) => handleCdnImageError(e, activePage.url, 260)}
+              className="h-full w-full object-cover"
+            />
+          </div>
+          <div className="space-y-0.5 text-left">
+            <p className="flex items-center gap-1 text-xs font-black tabular-nums text-white">
+              <span>
+                Trang {currentPage + 1}/{pages.length}
+              </span>
+              {isCurrentPageBookmarked && (
+                <Bookmark className="h-3 w-3 fill-current text-[#ff79c6]" aria-hidden="true" />
+              )}
+            </p>
+            <p className="text-[11px] font-mono text-[#ff79c6]">{progressPct}%</p>
+          </div>
+        </div>
+      )}
+
       {/* Bottom Floating Thumb-Zone HUD */}
       <footer
         className={`fixed bottom-0 inset-x-0 z-30 safe-bottom border-t border-white/10 bg-[#080a0f]/88 backdrop-blur-2xl transition-all duration-200 ${
@@ -1832,26 +2012,48 @@ export function VerticalReader({
       >
         {/* Mobile 2-Tier Thumb-Zone HUD (< sm) */}
         <div className="flex flex-col sm:hidden px-3 pt-2.5 pb-1 gap-2">
-          <div className="flex items-center gap-2.5">
+          <div className="flex items-center gap-2">
             <input
               type="range"
               min={0}
               max={Math.max(0, pages.length - 1)}
               value={currentPage}
+              onPointerDown={() => setIsScrubbing(true)}
+              onPointerUp={() => setIsScrubbing(false)}
+              onPointerCancel={() => setIsScrubbing(false)}
+              onBlur={() => setIsScrubbing(false)}
               onChange={(e) => jumpToPage(Number(e.target.value))}
               aria-label="Thanh trượt chuyển trang"
               className="kr-scrubber flex-1"
             />
             <button
               type="button"
+              onClick={handleToggleCurrentPageBookmark}
+              aria-label={isCurrentPageBookmarked ? "Bỏ đánh dấu trang" : "Đánh dấu trang này"}
+              className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border active:scale-95 transition cursor-pointer ${
+                isCurrentPageBookmarked
+                  ? "border-[#ff79c6]/60 bg-[#ff79c6]/20 text-[#ff79c6]"
+                  : "border-white/10 bg-zinc-900 text-zinc-300"
+              }`}
+            >
+              <Bookmark
+                className={`h-4 w-4 ${isCurrentPageBookmarked ? "fill-current" : ""}`}
+                aria-hidden="true"
+              />
+            </button>
+            <button
+              type="button"
               onClick={() => setShowPageGrid(true)}
               aria-label="Mở lưới chọn nhanh trang"
-              className="flex h-9 shrink-0 items-center gap-1.5 rounded-xl border border-white/10 bg-zinc-900 px-3 text-xs font-bold tabular-nums text-zinc-100 active:scale-95 cursor-pointer"
+              className="relative flex h-9 shrink-0 items-center gap-1.5 rounded-xl border border-white/10 bg-zinc-900 px-3 text-xs font-bold tabular-nums text-zinc-100 active:scale-95 cursor-pointer"
             >
               <Grid2x2 className="h-3.5 w-3.5 text-[#ff79c6]" aria-hidden="true" />
               <span>
                 {pages.length > 0 ? `${currentPage + 1}/${pages.length}` : "0/0"}
               </span>
+              {bookmarkedPages.length > 0 && (
+                <span className="h-1.5 w-1.5 rounded-full bg-[#ff79c6]" />
+              )}
             </button>
           </div>
 
@@ -2023,6 +2225,10 @@ export function VerticalReader({
               min={0}
               max={Math.max(0, pages.length - 1)}
               value={currentPage}
+              onPointerDown={() => setIsScrubbing(true)}
+              onPointerUp={() => setIsScrubbing(false)}
+              onPointerCancel={() => setIsScrubbing(false)}
+              onBlur={() => setIsScrubbing(false)}
               onChange={(e) => jumpToPage(Number(e.target.value))}
               aria-label="Thanh trượt chuyển trang"
               className="kr-scrubber w-full"
@@ -2031,12 +2237,15 @@ export function VerticalReader({
               type="button"
               onClick={() => setShowPageGrid(true)}
               title="Mở lưới chọn nhanh trang"
-              className="flex h-8 shrink-0 items-center gap-1 rounded-lg border border-zinc-800 bg-zinc-900 px-2 text-xs font-semibold tabular-nums text-zinc-200 hover:border-zinc-700 cursor-pointer"
+              className="relative flex h-8 shrink-0 items-center gap-1 rounded-lg border border-zinc-800 bg-zinc-900 px-2 text-xs font-semibold tabular-nums text-zinc-200 hover:border-zinc-700 cursor-pointer"
             >
-              <Grid2x2 className="h-3.5 w-3.5 text-rose-400" aria-hidden="true" />
+              <Grid2x2 className="h-3.5 w-3.5 text-[#ff79c6]" aria-hidden="true" />
               <span>
                 {pages.length > 0 ? `${currentPage + 1}/${pages.length}` : "0/0"}
               </span>
+              {bookmarkedPages.length > 0 && (
+                <span className="h-1.5 w-1.5 rounded-full bg-[#ff79c6]" />
+              )}
             </button>
           </div>
 
@@ -2049,7 +2258,7 @@ export function VerticalReader({
                 aria-label={zoomed ? "Thu nhỏ trang" : "Phóng to trang"}
                 className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border active:scale-95 transition cursor-pointer ${
                   zoomed
-                    ? "border-rose-500 bg-rose-600/20 text-rose-300"
+                    ? "border-[#ff79c6] bg-[#ff79c6]/20 text-[#ff79c6]"
                     : "border-zinc-800 bg-zinc-900 text-zinc-200"
                 }`}
               >
@@ -2063,7 +2272,7 @@ export function VerticalReader({
                 type="button"
                 onClick={() => stepPaged(1)}
                 aria-label="Trang sau"
-                className="flex h-10 px-2.5 shrink-0 items-center justify-center rounded-xl bg-rose-600 text-xs font-semibold text-white active:scale-95 transition cursor-pointer"
+                className="flex h-10 px-3 shrink-0 items-center justify-center rounded-xl bg-[#ff79c6] text-xs font-black text-zinc-950 hover:bg-[#ff92d0] active:scale-95 transition cursor-pointer"
               >
                 Sau
               </button>

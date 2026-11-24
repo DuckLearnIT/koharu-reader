@@ -44,14 +44,15 @@ export const MimiComicCard = memo(function MimiComicCard({
   const parodies = splitParodies(meta?.parody);
   const chars = meta?.characters ?? [];
   const tags = meta?.tags ?? [];
-  const visibleTags = tags.slice(0, 2);
-  const extraCount = Math.max(0, tags.length - 2 + Math.max(0, chars.length - 1));
+  const maxTags = parodies.length > 0 ? 1 : 2;
+  const visibleTags = tags.slice(0, maxTags);
+  const extraCount = Math.max(0, tags.length - maxTags + Math.max(0, chars.length - 1));
 
   return (
     <Link
       href={`/comic/${encodeURIComponent(comic.id)}`}
       prefetch={false}
-      className="kr-card-vis group flex flex-col overflow-hidden rounded-xl border border-white/5 bg-zinc-900/50 transition-[transform,border-color,background-color] duration-150 hover:-translate-y-0.5 hover:border-[#ff79c6]/40 hover:bg-zinc-900/85 active:scale-[0.98]"
+      className="kr-card-vis group flex flex-col overflow-hidden rounded-xl border border-white/[0.06] bg-zinc-900/45 transition-[transform,border-color,background-color] duration-150 hover:-translate-y-0.5 hover:border-[#ff79c6]/45 hover:bg-zinc-900/85 active:scale-[0.98]"
     >
       <div className="relative aspect-[3/4] w-full overflow-hidden bg-zinc-900">
         {comic.coverUrl ? (
@@ -122,9 +123,9 @@ export const MimiComicCard = memo(function MimiComicCard({
           )}
         </div>
 
-        {/* Mobile bottom-left Album / Pack quick actions (avoids top badge collision on 414px 2-col cards) */}
+        {/* Mobile bottom-left unified Album / Pack pill */}
         {(onOpenAlbumPicker || onOpenPackPicker) && (
-          <div className="sm:hidden absolute left-1.5 bottom-2 flex items-center gap-1">
+          <div className="sm:hidden absolute left-1.5 bottom-2 flex items-center gap-0.5 rounded-full bg-black/75 border border-white/10 p-0.5 backdrop-blur-md">
             {onOpenPackPicker && (
               <button
                 type="button"
@@ -134,7 +135,7 @@ export const MimiComicCard = memo(function MimiComicCard({
                   onOpenPackPicker(comic);
                 }}
                 aria-label={`Xem thử & thêm ${comic.title} vào Pack`}
-                className="flex h-8 w-8 items-center justify-center rounded-full bg-black/75 text-zinc-100 border border-white/10 backdrop-blur-md active:scale-90 transition cursor-pointer"
+                className="flex h-7 w-7 items-center justify-center rounded-full text-zinc-100 active:scale-90 active:bg-white/15 transition cursor-pointer"
               >
                 <Layers className="h-3.5 w-3.5" aria-hidden="true" />
               </button>
@@ -148,7 +149,7 @@ export const MimiComicCard = memo(function MimiComicCard({
                   onOpenAlbumPicker(comic);
                 }}
                 aria-label={`Thêm ${comic.title} vào Album`}
-                className="flex h-8 w-8 items-center justify-center rounded-full bg-black/75 text-zinc-100 border border-white/10 backdrop-blur-md active:scale-90 transition cursor-pointer"
+                className="flex h-7 w-7 items-center justify-center rounded-full text-zinc-100 active:scale-90 active:bg-white/15 transition cursor-pointer"
               >
                 <FolderPlus className="h-3.5 w-3.5" aria-hidden="true" />
               </button>

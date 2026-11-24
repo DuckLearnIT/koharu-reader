@@ -580,8 +580,8 @@ export function LibraryView({
 
       <div className="relative z-10 flex min-h-dvh">
         {/* Desktop Left Sidebar (MimiHentai layout) */}
-        <aside className="hidden lg:flex w-64 shrink-0 flex-col border-r border-white/5 bg-[#09090b]/95 sticky top-0 h-dvh">
-          <div className="flex items-center gap-3 px-5 py-4 border-b border-white/5">
+        <aside className="hidden lg:flex w-64 shrink-0 flex-col border-r border-white/[0.06] bg-[#09090b]/95 sticky top-0 h-dvh">
+          <div className="flex items-center gap-3 px-5 py-4 border-b border-white/[0.06]">
             <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[#ff79c6] text-zinc-950 font-black shadow-lg shadow-[#ff79c6]/20">
               K
             </div>
@@ -822,7 +822,7 @@ export function LibraryView({
         {/* Main Column */}
         <div className="flex min-w-0 flex-1 flex-col">
           {/* Sticky MimiHentai Top Header */}
-          <header className="sticky top-0 z-30 safe-top border-b border-white/5 bg-[#09090b]/85 backdrop-blur-md">
+          <header className="sticky top-0 z-30 safe-top border-b border-white/[0.06] bg-[#09090b]/82 backdrop-blur-xl">
             <div className="mx-auto flex max-w-7xl items-center gap-2 sm:gap-2.5 px-3 sm:px-4 py-2 sm:py-2.5">
               {/* Mobile Logo */}
               <button
@@ -1023,7 +1023,94 @@ export function LibraryView({
             {/* SECTION: HOME (MimiHentai.moe Discovery Layout) */}
             {section === "home" && (
               <>
-                {/* 1. Hero Featured Carousel ("Dành cho bạn") */}
+                {/* 1. Đang đọc dở (Continue Strip prioritized for instant 1-tap resume) */}
+                {continueList.length > 0 && (
+                  <section className="space-y-3">
+                    <div className="flex items-center justify-between">
+                      <h2 className="flex items-center gap-2 text-lg sm:text-xl font-black uppercase tracking-tight text-white">
+                        <Clock className="h-5 w-5 text-[#ff79c6]" aria-hidden="true" />
+                        <span>Đang đọc tiếp</span>
+                      </h2>
+                      <button
+                        type="button"
+                        onClick={() => setSection("history")}
+                        className="text-xs font-semibold text-zinc-400 hover:text-[#ff79c6] cursor-pointer"
+                      >
+                        Xem lịch sử →
+                      </button>
+                    </div>
+                    <div className="flex gap-2.5 sm:gap-3 overflow-x-auto pb-1 no-scrollbar snap-x snap-mandatory">
+                      {continueList.slice(0, 6).map((item) => {
+                        const pct = Math.min(
+                          100,
+                          Math.max(
+                            4,
+                            Math.round(
+                              ((item.pageIndex + 1) / Math.max(1, item.totalPages)) * 100
+                            )
+                          )
+                        );
+                        return (
+                          <div
+                            key={item.comicId}
+                            className="relative flex w-64 sm:w-72 shrink-0 snap-start items-center overflow-hidden rounded-xl border border-white/[0.06] bg-zinc-900/65"
+                          >
+                            <Link
+                              href={`/read/${encodeURIComponent(item.comicId)}/${encodeURIComponent(
+                                item.chapterId
+                              )}`}
+                              className="flex min-w-0 flex-1 items-center gap-3 p-2.5 pr-9 hover:bg-zinc-900 transition"
+                            >
+                              <div className="h-16 w-12 shrink-0 overflow-hidden rounded-lg bg-zinc-800">
+                                {item.coverUrl ? (
+                                  <img
+                                    src={withThumbWidth(item.coverUrl, 260)}
+                                    alt={item.comicTitle}
+                                    loading="lazy"
+                                    decoding="async"
+                                    referrerPolicy="no-referrer"
+                                    onError={(e) => handleCdnImageError(e, item.coverUrl, 260)}
+                                    className="h-full w-full object-cover"
+                                  />
+                                ) : (
+                                  <div className="flex h-full w-full items-center justify-center text-zinc-600">
+                                    <BookOpen className="h-4 w-4" aria-hidden="true" />
+                                  </div>
+                                )}
+                              </div>
+                              <div className="min-w-0 flex-1">
+                                <p className="truncate text-xs font-bold text-white">
+                                  {comicById[item.comicId]
+                                    ? resolveComicTitle(comicById[item.comicId], resolvedMetaById)
+                                    : item.comicTitle}
+                                </p>
+                                <p className="truncate text-[11px] font-medium text-[#ff79c6]">
+                                  {item.chapterName}
+                                </p>
+                                <p className="mt-0.5 text-[10px] font-mono text-zinc-400">
+                                  Trang {item.pageIndex + 1}/{item.totalPages} · {pct}%
+                                </p>
+                              </div>
+                            </Link>
+                            <button
+                              type="button"
+                              onClick={() => removeReadingProgress(item.comicId)}
+                              aria-label="Xóa tiến độ"
+                              className="absolute right-1 top-1 flex h-8 w-8 items-center justify-center rounded-lg text-zinc-500 hover:bg-white/10 hover:text-white active:scale-90 cursor-pointer"
+                            >
+                              <X className="h-3.5 w-3.5" aria-hidden="true" />
+                            </button>
+                            <div className="pointer-events-none absolute inset-x-0 bottom-0 h-0.5 bg-white/10">
+                              <div className="h-full bg-[#ff79c6]" style={{ width: `${pct}%` }} />
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </section>
+                )}
+
+                {/* 2. Hero Featured Carousel ("Dành cho bạn") */}
                 {activeHero && (() => {
                   const heroMeta = resolvedMetaById[activeHero.id];
                   const heroParodies = splitParodies(heroMeta?.parody);
@@ -1266,93 +1353,6 @@ export function LibraryView({
                     </section>
                   );
                 })()}
-
-                {/* 2. Đang đọc dở (compact Continue strip) */}
-                {continueList.length > 0 && (
-                  <section className="space-y-3">
-                    <div className="flex items-center justify-between">
-                      <h2 className="flex items-center gap-2 text-lg sm:text-xl font-black uppercase tracking-tight text-white">
-                        <Clock className="h-5 w-5 text-[#ff79c6]" aria-hidden="true" />
-                        <span>Đang đọc tiếp</span>
-                      </h2>
-                      <button
-                        type="button"
-                        onClick={() => setSection("history")}
-                        className="text-xs font-semibold text-zinc-400 hover:text-[#ff79c6] cursor-pointer"
-                      >
-                        Xem lịch sử →
-                      </button>
-                    </div>
-                    <div className="flex gap-2.5 sm:gap-3 overflow-x-auto pb-1 no-scrollbar snap-x snap-mandatory">
-                      {continueList.slice(0, 6).map((item) => {
-                        const pct = Math.min(
-                          100,
-                          Math.max(
-                            4,
-                            Math.round(
-                              ((item.pageIndex + 1) / Math.max(1, item.totalPages)) * 100
-                            )
-                          )
-                        );
-                        return (
-                          <div
-                            key={item.comicId}
-                            className="relative flex w-64 sm:w-72 shrink-0 snap-start items-center overflow-hidden rounded-xl border border-white/5 bg-zinc-900/70"
-                          >
-                            <Link
-                              href={`/read/${encodeURIComponent(item.comicId)}/${encodeURIComponent(
-                                item.chapterId
-                              )}`}
-                              className="flex min-w-0 flex-1 items-center gap-3 p-2.5 pr-9 hover:bg-zinc-900 transition"
-                            >
-                              <div className="h-16 w-12 shrink-0 overflow-hidden rounded-lg bg-zinc-800">
-                                {item.coverUrl ? (
-                                  <img
-                                    src={withThumbWidth(item.coverUrl, 260)}
-                                    alt={item.comicTitle}
-                                    loading="lazy"
-                                    decoding="async"
-                                    referrerPolicy="no-referrer"
-                                    onError={(e) => handleCdnImageError(e, item.coverUrl, 260)}
-                                    className="h-full w-full object-cover"
-                                  />
-                                ) : (
-                                  <div className="flex h-full w-full items-center justify-center text-zinc-600">
-                                    <BookOpen className="h-4 w-4" aria-hidden="true" />
-                                  </div>
-                                )}
-                              </div>
-                              <div className="min-w-0 flex-1">
-                                <p className="truncate text-xs font-bold text-white">
-                                  {comicById[item.comicId]
-                                    ? resolveComicTitle(comicById[item.comicId], resolvedMetaById)
-                                    : item.comicTitle}
-                                </p>
-                                <p className="truncate text-[11px] font-medium text-[#ff79c6]">
-                                  {item.chapterName}
-                                </p>
-                                <p className="mt-0.5 text-[10px] font-mono text-zinc-400">
-                                  Trang {item.pageIndex + 1}/{item.totalPages} · {pct}%
-                                </p>
-                              </div>
-                            </Link>
-                            <button
-                              type="button"
-                              onClick={() => removeReadingProgress(item.comicId)}
-                              aria-label="Xóa tiến độ"
-                              className="absolute right-1 top-1 flex h-8 w-8 items-center justify-center rounded-lg text-zinc-500 hover:bg-white/10 hover:text-white active:scale-90 cursor-pointer"
-                            >
-                              <X className="h-3.5 w-3.5" aria-hidden="true" />
-                            </button>
-                            <div className="pointer-events-none absolute inset-x-0 bottom-0 h-0.5 bg-white/10">
-                              <div className="h-full bg-[#ff79c6]" style={{ width: `${pct}%` }} />
-                            </div>
-                          </div>
-                        );
-                      })}
-                    </div>
-                  </section>
-                )}
 
                 {/* 3. Two-Column MimiHentai Body (Latest Grid + Right Ranking/Albums Sidebar) */}
                 <div className="flex flex-col xl:flex-row gap-6">
@@ -2390,6 +2390,29 @@ export function LibraryView({
                 <X className="h-4 w-4" aria-hidden="true" />
               </button>
             </div>
+            {continueList[0] && (
+              <Link
+                href={`/read/${encodeURIComponent(continueList[0].comicId)}/${encodeURIComponent(
+                  continueList[0].chapterId
+                )}`}
+                onClick={() => setShowMobileTools(false)}
+                className="flex items-center gap-3 rounded-xl border border-[#ff79c6]/35 bg-[#ff79c6]/10 p-2.5 active:scale-98 transition"
+              >
+                <Play className="h-4 w-4 shrink-0 fill-current text-[#ff79c6]" aria-hidden="true" />
+                <div className="min-w-0 flex-1">
+                  <p className="truncate text-xs font-bold text-white">
+                    Đọc tiếp:{" "}
+                    {comicById[continueList[0].comicId]
+                      ? resolveComicTitle(comicById[continueList[0].comicId], resolvedMetaById)
+                      : continueList[0].comicTitle}
+                  </p>
+                  <p className="truncate text-[11px] text-[#ff79c6]">
+                    {continueList[0].chapterName} · Trang {continueList[0].pageIndex + 1}/
+                    {continueList[0].totalPages}
+                  </p>
+                </div>
+              </Link>
+            )}
             <div className="grid grid-cols-2 gap-2.5">
               <button
                 type="button"

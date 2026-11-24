@@ -7,6 +7,7 @@ const FAVORITES_KEY = "koharu_reader_favorites_v1";
 const UI_THEME_KEY = "koharu_reader_ui_theme_v1";
 const COMIC_META_KEY = "koharu_reader_meta_v1";
 const AI_KEY_STORAGE = "koharu_reader_ai_key_v1";
+const PAGE_BOOKMARKS_KEY = "koharu_reader_page_bookmarks_v1";
 const STORAGE_EVENT = "koharu-reader-storage-change";
 
 export type ReadingMode = "vertical" | "paged-ltr" | "paged-rtl";
@@ -24,6 +25,9 @@ export interface ReaderPrefs {
   readerBg?: ReaderBg;
   showPageBadge: boolean;
   autoScrollSpeed: 1 | 2 | 3;
+  tapToScroll?: boolean;
+  keepAwake?: boolean;
+  contrast?: 100 | 110 | 120;
 }
 
 export interface UserAlbum {
@@ -48,6 +52,9 @@ export const DEFAULT_PREFS: ReaderPrefs = {
   readerBg: "black",
   showPageBadge: true,
   autoScrollSpeed: 1,
+  tapToScroll: false,
+  keepAwake: true,
+  contrast: 100,
 };
 
 export const EMPTY_PROGRESS: Record<string, ReadingProgress> = {};
@@ -57,6 +64,7 @@ export const EMPTY_COMIC_META: Record<string, ComicTagMeta> = {};
 export const EMPTY_ALBUMS: UserAlbum[] = [];
 export const EMPTY_REACTIONS: Record<string, Record<string, number>> = {};
 export const EMPTY_MY_REACTIONS: Record<string, string[]> = {};
+export const EMPTY_PAGE_BOOKMARKS: Record<string, number[]> = {};
 export const DEFAULT_UI_THEME: UiTheme = "obsidian";
 
 let cachedProgressRaw: string | null = null;
@@ -73,6 +81,9 @@ let cachedFavVal: Record<string, boolean> = EMPTY_FAVORITES;
 
 let cachedMetaRaw: string | null = null;
 let cachedMetaVal: Record<string, ComicTagMeta> = EMPTY_COMIC_META;
+
+let cachedPageBookmarksRaw: string | null = null;
+let cachedPageBookmarksVal: Record<string, number[]> = EMPTY_PAGE_BOOKMARKS;
 
 let cachedThemeVal: UiTheme = DEFAULT_UI_THEME;
 
@@ -275,6 +286,57 @@ export function toggleFavorite(comicId: string): boolean {
     localStorage.setItem(FAVORITES_KEY, nextRaw);
     notifyStorageChange();
     return next;
+  } catch {
+    return false;
+  }
+}
+
+export function makeChapterKey(comicId: string, chapterId: string): string {
+  return `${comicId}::${chapterId}`;
+}
+
+export function loadPageBookmarks(): Record<string, number[]> {
+  if (typeof window === "undefined") return EMPTY_PAGE_BOOKMARKS;
+  try {
+    const raw = localStorage.getItem(PAGE_BOOKMARKS_KEY);
+    if (raw === cachedPageBookmarksRaw) return cachedPageBookmarksVal;
+    cachedPageBookmarksRaw = raw;
+    cachedPageBookmarksVal = raw
+      ? (JSON.parse(raw) as Record<string, number[]>)
+      : EMPTY_PAGE_BOOKMARKS;
+    return cachedPageBookmarksVal;
+  } catch {
+    return EMPTY_PAGE_BOOKMARKS;
+  }
+}
+
+export function togglePageBookmark(
+  comicId: string,
+  chapterId: string,
+  pageIndex: number
+): boolean {
+  if (typeof window === "undefined") return false;
+  try {
+    const key = makeChapterKey(comicId, chapterId);
+    const all = { ...loadPageBookmarks() };
+    const current = all[key] ?? [];
+    const exists = current.includes(pageIndex);
+    if (exists) {
+      const filtered = current.filter((p) => p !== pageIndex);
+      if (filtered.length > 0) {
+        all[key] = filtered;
+      } else {
+        delete all[key];
+      }
+    } else {
+      all[key] = [...current, pageIndex].sort((a, b) => a - b);
+    }
+    const nextRaw = JSON.stringify(all);
+    cachedPageBookmarksRaw = nextRaw;
+    cachedPageBookmarksVal = all;
+    localStorage.setItem(PAGE_BOOKMARKS_KEY, nextRaw);
+    notifyStorageChange();
+    return !exists;
   } catch {
     return false;
   }
